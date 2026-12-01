@@ -290,7 +290,7 @@ export default function App() {
   // g34: the next or the previous scene. The sheet stays open and nothing reloads; a TV whose home is
   // not on screen changes once it is, and the phone says so
   const onScene = (pick) => api.scene(pick).then((j) => { if (j && j.listening === false) say(t('scene_not_open')); }).catch((e) => say(tBridge(e.key, e.vars, e.message), 'err'));
-  const onVolume = (a) => run(api.volume(a));
+  const onVolume = (a, steps) => run(api.volume(a, steps));
   // A fully off TV leaves the Wi-Fi; the bridge tries Wake-on-LAN for up to 25 s, then gives up.
   const onWake = async () => {
     setWakeError(null);

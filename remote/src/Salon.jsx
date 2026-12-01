@@ -2,7 +2,7 @@
 // the TV (Live TV: favourite channels and previous channel; a video: skip and subtitles; home or an
 // app: open another app). The pad, volume, channel and the bottom row never move, so a change on the
 // TV cannot put a different button under the thumb. Rare keys live in the "More keys" panel.
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import * as Ic from './icons.jsx';
 import { tick } from './haptics.js';
 import { locale, t } from './i18n.js';
@@ -42,6 +42,100 @@ function NumPad({ onKey, onClose }) {
       <button type="button" className="np-side" aria-label={L('Yön tuşlarına dön', 'Back to arrows')} onClick={() => { tick(); onClose(); }}><Ic.Close size={20} /></button>
       <button type="button" onClick={press('0')}>0</button>
       <button type="button" className="np-side" aria-label="OK" onClick={press('ok')}>OK</button>
+    </div>
+  );
+}
+
+// ---------- volume: tap for one step, hold then slide like Android's volume bar ----------
+// A short hold (HOLD_MS) arms the slider, so a stray touch can never jump the volume. While sliding,
+// the TV is moved toward the finger a little at a time (UP_PER steps every TICK_MS going up), one slide
+// can raise it by at most UP_MAX, and never past SAFE_MAX; + still goes higher one step at a time.
+const HOLD_MS = 280; const PX_PER_STEP = 9; const TICK_MS = 160;
+const UP_PER = 1; const DOWN_PER = 4; const UP_MAX = 10; const SAFE_MAX = 45;
+
+function VolRocker({ v, onVolume, disabled }) {
+  const g = useRef(null);
+  const pump = useRef(null);
+  const lastPointer = useRef(0);
+  const latest = useRef(null);   // the slider's newest state, for the pump
+  const [slide, setSlide] = useState(null);   // { start, target, cap, limited }
+  const known = Boolean(v?.known) && typeof v.level === 'number';
+  useEffect(() => () => { clearTimeout(g.current?.timer); clearInterval(pump.current?.id); }, []);
+
+  const show = (st) => { latest.current = st; setSlide(st); };
+  const runPump = (start) => {
+    if (pump.current) { pump.current.sent = pump.current.sent ?? start; return; }
+    const p = { id: null, busy: false, sent: start };
+    pump.current = p;
+    p.id = setInterval(async () => {
+      if (p.busy) return;
+      const cur = latest.current;
+      if (!cur) { clearInterval(p.id); pump.current = null; return; }
+      const diff = cur.target - p.sent;
+      if (!diff) { if (cur.done) { clearInterval(p.id); pump.current = null; latest.current = null; setSlide(null); } return; }
+      const n = diff > 0 ? Math.min(diff, UP_PER) : Math.min(-diff, DOWN_PER);
+      p.busy = true;
+      try { await onVolume(diff > 0 ? 'up' : 'down', n); p.sent += diff > 0 ? n : -n; } finally { p.busy = false; }
+    }, TICK_MS);
+  };
+  const arm = () => {
+    const s = g.current; if (!s || s.moved) return;
+    const start = pump.current ? latest.current.target : (known ? v.level : 0);
+    const cap = start >= SAFE_MAX ? start : Math.min(start + UP_MAX, SAFE_MAX);
+    s.slide = { start, target: start, cap, limited: false };
+    s.y0 = s.y;
+    tick(); show(s.slide); runPump(start);
+  };
+  const down = (e) => {
+    if (disabled || !e.isPrimary) return;
+    try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* keep going without capture */ }
+    const part = e.target.closest('[data-part]')?.dataset.part || 'mid';
+    g.current = { id: e.pointerId, x: e.clientX, y: e.clientY, part, moved: false, slide: null, timer: setTimeout(arm, HOLD_MS) };
+  };
+  const move = (e) => {
+    const s = g.current; if (!s || s.id !== e.pointerId) return;
+    if (!s.slide) {
+      if (Math.hypot(e.clientX - s.x, e.clientY - s.y) > 8) { s.moved = true; clearTimeout(s.timer); }
+      s.y = e.clientY;
+      return;
+    }
+    const raw = s.slide.start + Math.round((s.y0 - e.clientY) / PX_PER_STEP);
+    const target = Math.max(0, Math.min(s.slide.cap, raw));
+    if (target !== s.slide.target || (raw > s.slide.cap) !== s.slide.limited) {
+      if (target !== s.slide.target) tick();
+      s.slide = { ...s.slide, target, limited: raw > s.slide.cap };
+      show(s.slide);
+    }
+  };
+  const up = (e) => {
+    const s = g.current; if (!s || s.id !== e.pointerId) return;
+    clearTimeout(s.timer); g.current = null; lastPointer.current = Date.now();
+    if (s.slide) { show({ ...s.slide, done: true }); return; }   // the pump finishes the last steps, then closes
+    if (s.moved) return;
+    tick();
+    onVolume(s.part === 'up' ? 'up' : s.part === 'down' ? 'down' : 'mute');
+  };
+  const cancel = (e) => { const s = g.current; if (!s || s.id !== e.pointerId) return; clearTimeout(s.timer); g.current = null; };
+  // Keyboard, TalkBack and Switch Access send a plain click.
+  const click = (a) => () => { if (Date.now() - lastPointer.current > 600) { tick(); onVolume(a); } };
+
+  const shown = slide ? slide.target : (known ? v.level : null);
+  return (
+    <div className={`rocker vol glass ${disabled ? 'is-off' : ''} ${slide ? 'sliding' : ''}`} role="group" aria-label={t('volume')}
+      onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={cancel}>
+      {slide && (
+        <div className="vol-bar" aria-hidden="true">
+          <div className="vol-fill" style={{ height: `${shown}%` }} />
+          <div className="vol-cap" style={{ bottom: `${slide.cap}%` }} />
+        </div>
+      )}
+      <button type="button" data-part="up" aria-label="Volume up" disabled={disabled} onClick={click('up')}><Ic.Plus size={26} /></button>
+      <button type="button" data-part="mid" className="rocker-mid" aria-label={v?.muted ? 'Unmute' : 'Mute'} disabled={disabled} onClick={click('mute')}>
+        {slide ? null : (v?.muted ? <Ic.Muted size={20} /> : <Ic.Speaker size={20} />)}
+        <span className="rocker-val">{v?.muted && !slide ? L('Sessiz', 'Mute') : (shown ?? L('Ses', 'Vol'))}</span>
+        {slide?.limited && <span className="rocker-cap">{L('sınır', 'limit')}</span>}
+      </button>
+      <button type="button" data-part="down" aria-label="Volume down" disabled={disabled} onClick={click('down')}><Ic.Minus size={26} /></button>
     </div>
   );
 }
@@ -228,18 +322,15 @@ export function SalonRemote({ tv, tvApps, onKey, onVolume, onType, onOpenApp, pa
       {mode === 'video' && <VideoStrip onKey={onKey} />}
       {mode === 'apps' && <AppsStrip apps={quick} onOpen={openApp} />}
       <div className="salon-mid">
-        <Rocker label={t('volume')} upLabel="Volume up" downLabel="Volume down" disabled={off}
-          onUp={() => onVolume('up')} onDown={() => onVolume('down')} onMid={() => onVolume('mute')}
-          midLabel={v?.muted ? 'Unmute' : 'Mute'}
-          mid={<>{v?.muted ? <Ic.Muted size={20} /> : <Ic.Speaker size={20} />}
-            <span className="rocker-val">{v?.muted ? L('Sessiz', 'Mute') : (v?.known ? v.level : L('Ses', 'Vol'))}</span></>} />
-        <div className="salon-pad">
-          {digits && !off ? <NumPad onKey={onKey} onClose={() => setDigits(false)} /> : <Pad {...padProps} />}
-        </div>
         <Rocker label={L('Kanal', 'Channel')} upLabel="Channel up" downLabel="Channel down" disabled={off}
           onUp={() => onKey('channel_up')} onDown={() => onKey('channel_down')} onMid={() => setDigits(!digits)}
           midLabel={digits ? L('Yön tuşlarına dön', 'Back to arrows') : L('Kanal numarası yaz', 'Type a channel number')}
-          mid={<><span className="rocker-val">{digits ? L('Yön', 'Pad') : '123'}</span><span className="rocker-cap">{L('Kanal', 'CH')}</span></>} />
+          mid={digits ? <><span className="rocker-val">{L('Yön', 'Pad')}</span><span className="rocker-cap">{L('Kanal', 'CH')}</span></>
+            : <><Ic.Grid size={20} /><span className="rocker-cap">{L('Numara', 'Number')}</span></>} />
+        <div className="salon-pad">
+          {digits && !off ? <NumPad onKey={onKey} onClose={() => setDigits(false)} /> : <Pad {...padProps} />}
+        </div>
+        <VolRocker v={v} onVolume={onVolume} disabled={off} />
       </div>
       <div className="salon-row">
         <button className="round big glass" aria-label={t('back')} onClick={key('back')}><Ic.Back /></button>

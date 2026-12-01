@@ -23,6 +23,16 @@
 .rocker-val { font-weight: 700; font-size: 17px; font-variant-numeric: tabular-nums; color: var(--ink); line-height: 1; }
 .rocker-cap { font-size: 11px; font-weight: 600; color: var(--ink-3); text-transform: uppercase; letter-spacing: 0.04em; }
 .rocker.is-off { opacity: 0.4; }
+/* Volume: hold, then slide */
+.rocker.vol { position: relative; touch-action: none; -webkit-user-select: none; user-select: none; transition: transform 0.2s var(--ease), box-shadow 0.2s; }
+.rocker.vol > button { position: relative; z-index: 1; }
+.rocker.vol.sliding { transform: scale(1.06); box-shadow: 0 0 0 2px rgba(255, 159, 10, 0.85); }
+.rocker.vol.sliding > button:not(.rocker-mid) { opacity: 0.35; }
+.vol-bar { position: absolute; inset: 0; border-radius: inherit; overflow: hidden; pointer-events: none; }
+.vol-fill { position: absolute; left: 0; right: 0; bottom: 0; background: rgba(255, 159, 10, 0.55); transition: height 0.12s linear; }
+.vol-cap { position: absolute; left: 6px; right: 6px; height: 2px; border-radius: 1px; background: rgba(255, 255, 255, 0.85); }
+.rocker.vol.sliding .rocker-mid { border-color: transparent; }
+.rocker.vol.sliding .rocker-val { font-size: 22px; }
 
 /* Number pad shown in the pad's place */
 .numpad { width: 100%; height: 100%; border-radius: 28px; display: grid; grid-template-columns: repeat(3, 1fr); grid-template-rows: repeat(4, 1fr); padding: 6px; gap: 4px; }
