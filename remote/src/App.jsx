@@ -5,6 +5,7 @@ import { tick } from './haptics.js';
 import * as Ic from './icons.jsx';
 import { TopBar, NowPlaying, Pad, Controls, AskButton } from './Remote.jsx';
 import { Watch } from './Watch.jsx';
+import { SalonRemote } from './Salon.jsx';
 import { AskSheet, MoreSheet, TypeSheet, ArrangeSheet, PeopleSheet, Onboarding } from './Sheets.jsx';
 import { KidsSheet, PinSheet } from './Kids.jsx';
 import { usePullDown, usePageDrag } from './gestures.js';
@@ -435,9 +436,11 @@ export default function App() {
       {tvId && <button className="tv-chip glass" onClick={() => { tick(); setSheet('more'); }}><Ic.Screen size={15} /> {t('this_tv', { name: thisTv?.name || t('this') })}</button>}
       <NowPlaying tv={tv} appInfo={appById[tv?.app?.id]} onKey={onKey} roomy={h >= 760} />
       </div>
-      <Pad onPointer={(thisTv || (tvs.length === 1 ? tvs[0] : null))?.kind === 'lg' ? (d) => api.pointer(d) : null} onKey={onKey} offState={offState} wakeError={wakeError} onWake={onWake} onRetry={onRetry}
-        tvName={thisTv?.name} onLivingRoom={() => { tick(); chooseTv(null); }} />
-      <Controls tv={tv} onKey={onKey} onVolume={onVolume} onType={openType} />
+      {/* Salon TV: smaller pad between volume and channel rockers, extra keys under it */}
+      <SalonRemote tv={tv} onKey={onKey} onVolume={onVolume} onType={openType} offState={offState}
+        onLaunch={() => run(api.launch('com.mediatek.tv.oneworld.tvcenter'))}
+        padProps={{ onPointer: (thisTv || (tvs.length === 1 ? tvs[0] : null))?.kind === 'lg' ? (d) => api.pointer(d) : null, onKey, offState, wakeError, onWake, onRetry,
+          tvName: thisTv?.name, onLivingRoom: () => { tick(); chooseTv(null); } }} />
       {wide && askOn && !kidIds.includes(who) && <AskButton onAsk={openAsk} quiet={Boolean(offState)} />}
     </div>
   );

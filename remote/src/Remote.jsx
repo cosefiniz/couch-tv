@@ -418,7 +418,7 @@ export function Pad({ onKey, offState, wakeError, onWake, onRetry, tvName, onLiv
 // and a hold starts repeating after a moment. If the finger slides more than 10 points first, it was
 // a swipe between Remote and Watch, so nothing is sent and the page swipe takes over.
 // Keyboard, VoiceOver and Switch Control send a plain click, which also works.
-function useRepeat(fn) {
+export function useRepeat(fn) {
   const t = useRef({ timer: null, id: null });
   const lastPointer = useRef(0);
   const stop = () => { clearTimeout(t.current.timer); clearInterval(t.current.timer); t.current = { timer: null, id: null }; };

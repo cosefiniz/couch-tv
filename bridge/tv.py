@@ -125,7 +125,8 @@ _RAW_OK = {"DPAD_UP_LEFT", "DPAD_UP_RIGHT", "DPAD_DOWN_LEFT", "DPAD_DOWN_RIGHT",
            "ENTER", "MEDIA_RECORD", "MEDIA_AUDIO_TRACK", "PROG_RED", "PROG_GREEN", "PROG_YELLOW",
            "PROG_BLUE", "SLEEP", "WAKEUP", "ASSIST", "BUTTON_A", "BUTTON_B", "BUTTON_X", "BUTTON_Y",
            "APP_SWITCH", "ALL_APPS", "BOOKMARK", "TV", "DVR", "LAST_CHANNEL", "MEDIA_SKIP_FORWARD",
-           "MEDIA_SKIP_BACKWARD", "MEDIA_STEP_FORWARD", "MEDIA_STEP_BACKWARD"}
+           "MEDIA_SKIP_BACKWARD", "MEDIA_STEP_FORWARD", "MEDIA_STEP_BACKWARD",
+           "0", "1", "2", "3", "4", "5", "6", "7", "8", "9"}   # channel numbers (Salon TV number pad)
 
 
 def intent_to_link(uri):

@@ -1,0 +1,55 @@
+/* Salon TV remote layout (Salon.jsx). Round pad sized to the phone, rockers either side. */
+.salon { display: flex; flex-direction: column; gap: var(--gap, 12px); flex: 1; min-height: 0; justify-content: flex-end; }
+.salon-mid { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex: 1; min-height: 0; }
+.salon-pad { flex: 0 1 auto; width: min(250px, 34vh, calc(100% - 2 * 66px - 2 * 8px)); aspect-ratio: 1; display: grid; }
+.salon-pad .pad { flex: none; width: 100%; height: 100%; min-height: 0; border-radius: 50%; }
+.salon-pad .pad .ring { width: 72px; height: 72px; }
+.salon-pad .pad .hint { display: none; }
+.salon-pad .pad .chev.up { top: 12px; }
+.salon-pad .pad .chev.down { bottom: 12px; }
+.salon-pad .pad .chev.left { left: 12px; }
+.salon-pad .pad .chev.right { right: 12px; }
+.salon-pad .pad-msg { padding: 16px; }
+.salon-pad .pad-msg p { font-size: 13px; max-width: 180px; }
+.salon-pad .pad .wake { height: 46px; padding: 0 16px; font-size: 15px; }
+
+/* Volume and channel: tall pills, big touch targets */
+.rocker { flex: none; width: 66px; height: min(250px, 34vh); min-height: 168px; border-radius: 33px;
+  display: flex; flex-direction: column; overflow: hidden; }
+.rocker button { flex: 1; display: grid; place-items: center; touch-action: pan-x; color: var(--ink); }
+.rocker button:active:not(:disabled) { background: var(--glass-press); }
+.rocker .rocker-mid { flex: none; height: 54px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
+  border-top: 1px solid rgba(255, 255, 255, 0.12); border-bottom: 1px solid rgba(255, 255, 255, 0.12); color: var(--ink-2); }
+.rocker-val { font-weight: 700; font-size: 17px; font-variant-numeric: tabular-nums; color: var(--ink); line-height: 1; }
+.rocker-cap { font-size: 11px; font-weight: 600; color: var(--ink-3); text-transform: uppercase; letter-spacing: 0.04em; }
+.rocker.is-off { opacity: 0.4; }
+
+/* Number pad shown in the pad's place */
+.numpad { width: 100%; height: 100%; border-radius: 28px; display: grid; grid-template-columns: repeat(3, 1fr); grid-template-rows: repeat(4, 1fr); padding: 6px; gap: 4px; }
+.numpad button { border-radius: 14px; font: 600 22px/1 var(--font-d, inherit); font-variant-numeric: tabular-nums; color: var(--ink); }
+.numpad button:active { background: var(--glass-press); }
+.numpad .np-side { font-size: 15px; color: var(--ink-2); }
+
+.salon-row { display: flex; justify-content: space-between; align-items: center; padding: 0 4px; }
+.salon-row .type-key { width: var(--ctl); height: var(--ctl); background: rgba(255, 159, 10, 0.92); color: #1a1200;
+  border-color: rgba(255, 210, 120, 0.55); -webkit-backdrop-filter: none; backdrop-filter: none; }
+
+/* Extra keys: six small buttons with a caption, all in view (no sideways scroll to fight the page swipe) */
+.salon-extras { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; }
+.x-key { height: 54px; border-radius: 16px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
+  font-size: 11px; font-weight: 600; color: var(--ink-2); padding: 0 2px; min-width: 0; }
+.x-key span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.x-key svg { color: var(--ink); }
+.x-key:active:not(:disabled) { background: var(--glass-press); }
+.x-key:disabled { opacity: 0.4; }
+.x-key .x-txt { width: 20px; height: 20px; border-radius: 50%; border: 2px solid var(--ink); color: var(--ink); display: grid; place-items: center; font: italic 700 12px/1 Georgia, serif; overflow: visible; }
+
+@media (max-height: 640px) {
+  .rocker { min-height: 150px; }
+  .rocker .rocker-mid { height: 46px; }
+  .x-key { height: 48px; }
+}
+/* Light mode in the phone app hides glass layers; keep the controls readable there too */
+@media (prefers-reduced-transparency: reduce) {
+  .rocker, .x-key, .numpad { background: rgba(255, 255, 255, 0.16); }
+}
