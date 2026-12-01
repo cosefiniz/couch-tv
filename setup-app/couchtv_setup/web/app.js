@@ -90,6 +90,9 @@
     var locked = step === "work";
     var back = $("back");
     back.disabled = locked || step === "welcome" || step === "closed";
+    // Setup has stopped: nothing left to sign out of or close (0.13.15 gate polish)
+    if ($("close-top")) $("close-top").hidden = step === "closed";
+    if (step === "closed" && $("acct-out")) $("acct-out").hidden = true;
     back.classList.toggle("locked", locked);
     $("back-note").hidden = !locked;
     if (locked) text("back-note", workKind === "setup" ? "Back is off while Couch TV installs." : "Back is off while this runs.");
@@ -114,7 +117,9 @@
     flow += 1;                      // an answer still on its way for the screen we leave is ignored
     clearInterval(countdown);
     if (cur === "find") { clearTimeout(poll); poll = null; }
+    if (cur === "link") clearInterval(lkTimer);
     show(prev, { back: true });
+    if (prev === "link") paintLink();
     if (prev === "find") lookAgain();
   }
   $("back").addEventListener("click", goBack);
@@ -141,8 +146,11 @@
     text("error-text", (e && e.message) || "That step did not work. Try it again.");
     text("error-detail", (e && e.detail) || "");
     $("error-more").hidden = !(e && e.detail);
+    // the TV went to sleep or moved address: one press looks for it again, by its name
+    $("error-find").hidden = !(e && { lost: 1, no_tv: 1, timeout: 1 }[e.code]);
     $("error").hidden = false;
   }
+  $("error-find").addEventListener("click", function () { $("error").hidden = true; scan(); });
 
   function text(id, t) { $(id).textContent = t; }
 
@@ -197,7 +205,7 @@
     }).then(function (r) {
       if (!onFind() || state.mode !== "setup" && state.mode !== "undo") return;
       $("error").hidden = true;
-      drawRows(r.tvs || []);
+      drawRows(r.tvs || [], r.asleep || []);
       lookSoon(6000);
     }, function (e) {
       if (!onFind()) return;
@@ -231,7 +239,37 @@
     return pill;
   }
 
-  function drawRows(tvs) {
+  // A TV set up from this computer before that the scan cannot see: by its own name, what to do, and a retry.
+  // The scan finds it by name when it wakes, even on a new address, and this card goes by itself.
+  function drawAsleep(list, found) {
+    var box = $("found");
+    list.forEach(function (a) {
+      var card = document.createElement("div");
+      card.className = "card tvc asleep";
+      var mini = document.createElement("div"); mini.className = "tvmini";
+      var tv = document.createElement("div"); tv.className = "tv stand";
+      var scr = document.createElement("div"); scr.className = "scr off";
+      tv.appendChild(scr); mini.appendChild(tv); card.appendChild(mini);
+      var h = document.createElement("h3"); h.textContent = a.label; card.appendChild(h);
+      var st = document.createElement("div"); st.className = "state"; st.appendChild(pillEl("Asleep or off", "warn")); card.appendChild(st);
+      var ol = document.createElement("ol"); ol.className = "small note howto";
+      ["Turn it on with the TV remote.", "Wait until you see its home screen.", "Check it is on the same Wi-Fi as this computer."]
+        .forEach(function (s) { var li = document.createElement("li"); li.textContent = s; ol.appendChild(li); });
+      card.appendChild(ol);
+      var b = document.createElement("button"); b.type = "button"; b.className = "btn ghost";
+      b.textContent = "Look again";
+      b.addEventListener("click", function () { b.disabled = true; b.textContent = "Looking…"; lookAgain(); });
+      card.appendChild(b);
+      box.appendChild(card);
+    });
+    if (list.length && !found) {
+      $("find-help").hidden = true;
+      text("find-status", list.length === 1 ? list[0].label + " is not on the Wi-Fi right now." : "Your TVs are not on the Wi-Fi right now.");
+      $("find-watch").hidden = false;
+    }
+  }
+
+  function drawRows(tvs, asleep) {
     var box = $("found");
     var before = rows; rows = {};
     box.textContent = "";
@@ -299,6 +337,7 @@
       card.appendChild(wrap);
       box.appendChild(card);
     });
+    drawAsleep(asleep || [], usable.length);
     // the TV whose steps are open just became ready, or its pairing screen just opened
     if (openRow && rows[openRow] && before[openRow] && rows[openRow].status !== before[openRow].status) openGuide(rows[openRow]);
   }
@@ -561,7 +600,7 @@
     $("allow-retry").hidden = true;
     var left = wait;
     var say = function () {
-      text("allow-status", "Tick Always allow from this computer, then press Allow on the TV. Waiting " + left + " more seconds…");
+      text("allow-status", "Tick Always allow from this computer, then press Allow on the TV, not Cancel. Waiting " + left + " more seconds…");
     };
     say();
     clearInterval(countdown);
@@ -614,12 +653,81 @@
     state.tvName = (t && t.known && t.known.room) || (t && t.label) || f.name || "";
     $("tv-room").value = state.tvName;
     syncName();
+    planAccount();
+    refreshPlan();
+    if (needsLink()) { paintLink(); show("link"); return; }
+    show("plan");
+  }
+
+  function planAccount() {
     if (state.account) {
-      $("plan-account").textContent = signedInWords(state.account.name || state.account.email) + ". Couch TV gets your home details" +
-        (state.account.design ? " and \"" + state.account.design + "\"" : "") + " as it goes on.";
+      $("plan-account").textContent = signedInWords(state.account.name || state.account.email) + ". " + (state.account.trusted
+        ? "Couch TV gets your home details" + (state.account.design ? " and \"" + state.account.design + "\"" : "") + " as it goes on."
+        : "Couch TV gets " + (state.account.design ? "\"" + state.account.design + "\"" : "your design") + " as it goes on. Your people, photos and town stay off until you tick Send my home details on the website.");
     }
     $("plan-account").hidden = !state.account;
-    refreshPlan();
+  }
+
+  // ---- link this TV to the account, no codes: the website asks "Is this your TV?" and Setup moves on ----
+  // Shown after the TV is connected and before the plan, only when this Setup links accounts, nobody is signed in yet,
+  // and the person has not skipped it for this TV. Skipping is allowed; it says what the TV shows until it is linked.
+  var lkTimer = null;
+  function needsLink() {
+    return state.accountMode !== "off" && hasFeature("link-tv") && !state.account && state.linkSkipIp !== state.ip;
+  }
+  function paintLink() {
+    clearInterval(lkTimer);
+    var on = !!state.account;
+    text("lk-name", tvName());
+    $("lk-go").hidden = on; $("lk-go").disabled = false; $("lk-skip-row").hidden = on;
+    $("lk-wait").hidden = true; $("lk-status").hidden = true; $("lk-code-row").hidden = true;
+    $("lk-next").hidden = !on; $("lk-done").hidden = !on;
+    if (on) text("lk-done", signedInWords(state.account.name || state.account.email) + (state.account.trusted
+      ? ". Your designs, people, photos and town arrive on this TV as it is set up."
+      : ". Your design arrives on this TV as it is set up. Your people, photos and town stay off until you tick Send my home details on the website."));
+  }
+  // Starts the website's "Is this your TV?" for this computer and waits for the Yes. done(account) when it comes;
+  // failed(message) when it ran out or could not start. Nothing is typed or copied.
+  function browserLink(done, failed, onCode) {
+    api("/api/device/start", { silent: true, tv_name: tvName() }).then(function (d) {
+      var a = $("lk-open"); a.href = d.open;
+      if ($("lk-code")) { text("lk-code", d.user_code); $("lk-code-row").hidden = false; }
+      if (onCode) onCode(d.user_code);
+      try { window.open(d.open, "_blank", "noopener"); } catch (e) {}
+      clearInterval(lkTimer);
+      lkTimer = setInterval(function () {
+        api("/api/device/poll").then(function (r) {
+          if (r.account) { clearInterval(lkTimer); signedIn(r.account); done(r.account); }
+          else if (r.ask) { clearInterval(lkTimer); ask(r.ask, null); }
+        }, function (e) {
+          clearInterval(lkTimer);
+          // 401 expired: the person pressed No on the website, or the 10 minutes ran out
+          failed(e && e.code === "expired" ? "Not linked. The request was ended or ran out." : (e && e.message) || "That did not work. Try again.");
+        });
+      }, Math.max(2, d.interval || 3) * 1000);
+    }, function (e) { failed((e && e.message) || "That did not work. Try again."); });
+  }
+  $("lk-go").addEventListener("click", function () {
+    $("lk-go").disabled = true; $("lk-status").hidden = true; $("lk-wait").hidden = false;
+    browserLink(function () {
+      $("lk-wait").hidden = true;
+      planAccount(); refreshPlan();
+      if (current === "link") toPlan();
+    }, function (m) {
+      $("lk-wait").hidden = true; $("lk-code-row").hidden = true; $("lk-go").disabled = false;
+      text("lk-status", m + " Press Link this TV to try again."); $("lk-status").hidden = false;
+    });
+  });
+  $("lk-skip").addEventListener("click", function () {
+    clearInterval(lkTimer);
+    state.linkSkipIp = state.ip;
+    refreshPlan(); toPlan();
+  });
+  $("lk-next").addEventListener("click", function () { planAccount(); refreshPlan(); toPlan(); });
+  // the link screen is a one way door: Back from the plan goes to the TV list, not to it again
+  function toPlan() {
+    var i = nav.lastIndexOf("link");
+    if (i >= 0) nav.splice(i, 1);
     show("plan");
   }
 
@@ -627,6 +735,8 @@
     api("/api/plan", { ambient_off: $("ambient").checked, ontv_home_off: $("ontv-off").checked }).then(function (p) {
       var ul = $("plan-list"); ul.textContent = "";
       p.items.forEach(function (t) { var li = document.createElement("li"); li.textContent = t; ul.appendChild(li); });
+      // S7: only when this computer has a Home Assistant for this TV and the TV already has Couch TV
+      $("ha-row").hidden = !(p.smart_choice && p.smart_choice.ask);
     }, fail);
   }
   $("ambient").addEventListener("change", refreshPlan);
@@ -639,7 +749,7 @@
     if (r.watch_bound === false) {
       w.push(state.facts && state.facts.fire ?
         "The Home button watch is switched on, but Fire TV has not started it yet. Fire TV sometimes needs one restart for that: " +
-        "Settings, My Fire TV, Restart. When the TV is back on its home, press Check it again." :
+        "Settings, My Fire TV, Restart. When the TV is back on its home, press Check the TV again." :
         "The Home button watch is switched on, but the TV has not started it yet. Restart the TV once. If Home still opens " +
         "the TV's own home after that, open this app again and set it up again.");
     } else if (!r.ok && r.other_front === "ontv") {
@@ -727,7 +837,8 @@
     var named = room ? api("/api/name-tv", { ip: state.ip, room: room }).catch(function () {}) : Promise.resolve();
     named.then(function () {
       // names and a weather place are not asked here any more: an account's home details still go on the TV
-      return job("/api/setup", { ambient_off: $("ambient").checked, ontv_home_off: $("ontv-off").checked, people: [], weather: null },
+      return job("/api/setup", { ambient_off: $("ambient").checked, ontv_home_off: $("ontv-off").checked, people: [], weather: null,
+        replace_ha: !$("ha-row").hidden && $("ha-send-yes").checked },
         working("Setting up " + name, "setup"));
     })
       .then(function (r) { finish(r, name); }, function (e) { show("plan"); fail(e); });
@@ -752,6 +863,7 @@
     if (r.speed && r.speed.cls) {
       lines.push("Measured how smoothly it draws: " + ({ a: "Slow", b: "Everyday", c: "Quick", d: "Fast" })[r.speed.cls] + (linked ? " (Couch TV Studio uses this)" : ""));
     }
+    if (r.smart_kept) lines.push("Kept the Home Assistant the TV already had");
     if (r.apk && !r.kept_ontv) lines.push("Version " + r.apk.version + ", checked against " + r.apk.checked);
     lines.forEach(function (l) { var li = document.createElement("li"); li.textContent = l; ul.appendChild(li); });
     ul.hidden = !lines.length;
@@ -815,7 +927,7 @@
         cta.href = state.studio + "/design/"; cta.hidden = false;
         text("fin-cap", "Opens the editor with " + name + " already linked."); $("fin-cap").hidden = false;
       }
-      finish.className = "q"; text("finish-text", "Keep this one");
+      finish.className = "q"; text("finish-text", "Finish");
     } else {
       badge.className = "pill warn";
       $("fin-badge-tick").hidden = true; $("fin-badge-dot").hidden = false;
@@ -855,8 +967,14 @@
 
   $("link-cta").addEventListener("click", function () {
     if (state.account) return linkRun();
-    $("fl-panel").hidden = false;
-    $("fl-code").focus();
+    $("link-cta").disabled = true;
+    text("link-status", "Waiting for you to say Yes in your browser\u2026"); $("link-status").hidden = false;
+    // the code shows here too: from another network the website asks for it to be typed
+    browserLink(function () { linkRun(); }, function (m) {
+      $("link-cta").disabled = false; text("link-status", m); $("link-status").hidden = false;
+    }, function (code) {
+      text("link-status", "Waiting for you to say Yes in your browser\u2026 The website should show this code: " + code + ". If it asks you to type it, type it there. If it shows a different one, press No.");
+    });
   });
 
   // Every way linking can fail has a way on: sign in again, find the TV again, update Couch TV, or the same button.
@@ -953,7 +1071,8 @@
   function resetTv() {
     flow += 1;
     askThen = null;                  // a question still open signs Setup in; it never links the next TV by itself
-    clearInterval(countdown); clearInterval(portTimer); clearInterval(linkTimer);
+    clearInterval(countdown); clearInterval(portTimer); clearInterval(linkTimer); clearInterval(lkTimer);
+    state.linkSkipIp = null;
     clearTimeout(poll); poll = null;
     state.ip = null; state.kind = null; state.facts = null; state.route = null; state.weather = null; state.remote = false;
     state.look = null; state.tried = 0; state.guide = null; state.helperTv = null; state.ontvTakes = false;
@@ -962,11 +1081,12 @@
     openRow = null; rows = {}; detailsOpen = {};
     ["tv-room", "ip", "code", "pair-port", "tls-port", "fl-code", "undo-details-x"].forEach(function (id) { if ($(id)) $(id).value = ""; });
     $("ambient").checked = false; $("ontv-off").checked = true; $("undo-debug").checked = false;
+    $("ha-send-keep").checked = true;
     $("helper-tv-autostart").checked = true;
     ["plan-list", "done-account", "undo-list", "guide-steps", "found", "fl-device-code", "session-list-x"].forEach(function (id) { if ($(id)) $(id).textContent = ""; });
     text("plan-name", "this TV"); text("done-line", ""); text("link-status", ""); text("fl-status", ""); text("pair-status", ""); text("tls-status", "");
     text("health-text", ""); text("health-status", ""); text("undo-details", "");
-    ["done-line", "done-account", "link-status", "link-fix", "fl-panel", "guide", "ontv-row", "tcl-note", "plan-account", "fl-device-code"].forEach(function (id) { $(id).hidden = true; });
+    ["done-line", "done-account", "link-status", "link-fix", "fl-panel", "guide", "ontv-row", "ha-row", "tcl-note", "plan-account", "fl-device-code"].forEach(function (id) { $(id).hidden = true; });
     $("health-send").hidden = false;
     ["remote-go", "health-look", "debug-off"].forEach(function (id) { $(id).hidden = false; });
     $("link-cta").disabled = false;
@@ -1006,7 +1126,7 @@
   $("debug-off").addEventListener("click", function () { text("debug-status", ""); show("debug"); });
   $("debug-go").addEventListener("click", function () {
     api("/api/debug-off").then(function () {
-      ["debug-off", "remote-go", "health-look", "tidy-go"].forEach(function (id) { $(id).hidden = true; });
+      ["debug-off", "remote-go", "health-look", "tidy-go", "perms-go"].forEach(function (id) { if ($(id)) $(id).hidden = true; });
       show("done");
       text("done-line", "Debugging is off. Couch TV keeps working."); $("done-line").hidden = false;
     }, fail);

@@ -464,8 +464,26 @@ def start_activity(tv, act, extras="", before=""):
     return out
 
 
+def _scrubbed(e, secret):
+    """The same TvError with its technical details dropped (a piece of the command could be in them), and its words too if any part of
+    the secret is in them."""
+    words = str(e)
+    if any(secret[i:i + 16] in words for i in range(0, max(1, len(secret) - 15), 8)):
+        words = "The TV did not take the smart home settings. Try again."
+    return TvError(words, e.code)
+
+
+def had_couch_app(tv):
+    """True when one of our apps is already on the TV (a set up again). Its Home Assistant, if it has one, is in the app's private store."""
+    return bool(_packages(tv) & {HOME_PKG, ONTV_PKG})
+
+
 def make_home(tv, apk_path, ambient_off=True, people=None, weather=None, progress=lambda f, msg=None: None,
-              ontv_home_switch_off=True, account=None):
+              ontv_home_switch_off=True, account=None, smart=None, replace_ha=False):
+    """smart (N12): the Home Assistant section for this TV's room (smarthome.tv_section), sent as ha_b64 with the other settings. None: "none".
+    S7: a TV that already had a Couch TV app on it may hold a Home Assistant set up made on the TV itself (it is in the app's private store, which
+    Setup cannot read), so the section is only sent to a TV with none of our apps on it, or when the person chose to replace it (replace_ha).
+    Otherwise "none" is sent, which leaves a set up made on the TV as it is, and the answer says so (smart_kept)."""
     done = []
     ontv = ontv_home(tv)
     alias_left = False
@@ -487,6 +505,7 @@ def make_home(tv, apk_path, ambient_off=True, people=None, weather=None, progres
             rec["home"] = prev
     _write_record(tv, rec)
 
+    had_app = had_couch_app(tv)   # S7: an app of ours was here before this install
     progress(0.05, "Copying Couch TV to the TV")
     tv.install(apk_path, lambda f: progress(0.05 + 0.6 * f, "Copying Couch TV to the TV" if f < 1 else "Installing it"))
     done.append("installed")
@@ -529,15 +548,31 @@ def make_home(tv, apk_path, ambient_off=True, people=None, weather=None, progres
     resolved = (_lines(tv.shell(RESOLVE)) or [""])[-1]
     if tv.shell(f"appops get {HOME_PKG} SYSTEM_ALERT_WINDOW").find("allow") >= 0:
         tv.shell(f"appops set {HOME_PKG} SYSTEM_ALERT_WINDOW default")   # no doorbell card in this setup
+    from . import widgetperms        # the doorbell card the person turned on in Widget permissions stays on
+    if widgetperms.keep_after_install(tv):
+        done.append("widget permissions kept")
+    smart_kept = bool(smart) and had_app and not replace_ha
+    if smart_kept:
+        smart = None
     cfg = home_config(people, weather)
-    sets = f' --es bridge none --es config_b64 {cfg} --es ha_b64 none --es key ""'
+    ha = base64.b64encode(json.dumps(smart, separators=(",", ":")).encode()).decode() if smart else "none"
+    sets = f' --es bridge none --es config_b64 {cfg} --es ha_b64 {ha} --es key ""'
     stop = f"am force-stop {HOME_PKG}; "
     try:
-        start_activity(tv, FROM_COMPUTER, sets, stop)
+        try:
+            start_activity(tv, FROM_COMPUTER, sets, stop)
+        except TvError as e:
+            if e.code != "not_started":
+                raise
+            start_activity(tv, HOME_ACT, sets, stop)      # Couch TV 0.13.14 and older
     except TvError as e:
-        if e.code != "not_started":
-            raise
-        start_activity(tv, HOME_ACT, sets, stop)      # Couch TV 0.13.14 and older
+        if smart:
+            raise _scrubbed(e, ha) from None              # a key never goes into an error or a log
+        raise
+    if smart:
+        done.append("smart home sent")
+    elif smart_kept:
+        done.append("smart home left as it is on the TV")
     link, link_error = None, None
     if account and account.get("link"):
         time.sleep(3)                                 # the home is up, so its answer comes from the running app
@@ -579,7 +614,7 @@ def make_home(tv, apk_path, ambient_off=True, people=None, weather=None, progres
     return {"changed": done, "front": result["ok"], "home_key_opens": "Couch TV" if resolved.startswith(HOME_PKG + "/") else resolved,
             "watch": watch, "watch_bound": bound, "fire": fire, "disabled": rec["disabled"],
             "warning": watch_warning(other_watches(tv)), "other_front": result.get("other_front"),
-            "ontv_alias_left": alias_left, "link": link, "link_error": link_error}
+            "ontv_alias_left": alias_left, "link": link, "link_error": link_error, "smart_kept": smart_kept}
 
 
 WATCH_LABEL = "Home button watch"   # FireWatch's android:label in tv-home's AndroidManifest.xml
@@ -710,8 +745,11 @@ def undo(tv, progress=lambda f, msg=None: None):
         if p in present:
             tv.shell(f"pm enable {p}")
     done.append("switched back on")
+    from . import widgetperms        # Widget permissions: back to Android's defaults
+    widgetperms.all_off(tv)
     tv.shell(f"appops set {HOME_PKG} SYSTEM_ALERT_WINDOW default; appops set {HOME_PKG} WRITE_SETTINGS default; "
-             f"pm revoke {HOME_PKG} android.permission.WRITE_SECURE_SETTINGS")
+             f"pm revoke {HOME_PKG} android.permission.WRITE_SECURE_SETTINGS; "
+             f"cmd notification disallow_listener {HOME_PKG}/{HOME_PKG}.SpotifySessionAccess")
     progress(0.3, "Switching off the Home button watch")
     cur = tv.shell("settings get secure enabled_accessibility_services").strip()
     parts = [s for s in cur.split(":") if s and s != "null"]

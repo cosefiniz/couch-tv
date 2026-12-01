@@ -92,8 +92,16 @@ class Discovery(unittest.TestCase):
         self.assertEqual(finder.friendly_name(t, {"room": "Living room TV", "name": "Brand M1"}), "Living room TV")
         self.assertEqual(finder.friendly_name(t, {}), "Announced")
         self.assertEqual(finder.friendly_name({"model": "M1"}, {}), "M1")
-        self.assertEqual(finder.friendly_name({"adb_5555": True}, {}), "TV with debugging on")
-        self.assertEqual(finder.friendly_name({}, {}), "Android TV")
+        # 28 Nov 2026: never "TV with debugging on": the TV's own brand and model from its ADB answer, else "Your TV"
+        self.assertEqual(finder.friendly_name({"adb_5555": True, "ip": "192.0.2.99"}, {}), "Your TV")
+        self.assertEqual(finder.friendly_name({}, {}), "Your TV")
+        banner = b"device::ro.product.name=c2;ro.product.model=55C735;ro.product.device=x;ro.product.brand=tcl;features=shell_v2"
+        self.assertEqual(finder.banner_name(banner), "Tcl 55C735")
+        self.assertEqual(finder.banner_name(b"device::ro.product.model=Chromecast;ro.product.brand=google;"), "Google Chromecast")
+        self.assertEqual(finder.banner_name(b"device::ro.product.model=BRAVIA 4K;ro.product.brand=Sony;"), "Sony BRAVIA 4K")
+        self.assertIsNone(finder.banner_name(b"device::features=shell_v2"))
+        finder.BANNERS["192.0.2.98"] = "Tcl 55C735"
+        self.assertEqual(finder.friendly_name({"adb_5555": True, "ip": "192.0.2.98"}, {}), "Tcl 55C735")
 
     def test_names_are_cleaned(self):
         rows = finder.merge([heard(REMOTE, "192.0.2.10", "<b>Den</b>\x07")], [], {})
@@ -366,6 +374,16 @@ class Account(unittest.TestCase):
             self.assertTrue(start["verify"].startswith(studio.DEFAULT_STUDIO))   # never another site
             self.assertEqual(studio.device_poll(link)["account"]["name"], "Sam")
         self.assertEqual(link.token, TOKEN)
+
+    def test_open_address_carries_the_request_and_only_a_clean_name(self):
+        v = "https://couchtv.joshuaseage.com/link-setup"
+        self.assertEqual(studio.open_address(v, "abcd-efgh"), v + "?c=ABCDEFGH")
+        self.assertEqual(studio.open_address(v, "ABCD-EFGH", "TCL lounge TV"), v + "?c=ABCDEFGH&n=TCL%20lounge%20TV")
+        bad = studio.open_address(v, "ABCD-EFGH", "<b>x</b>&c=EVIL\nTV " + "y" * 80)
+        self.assertNotIn("<", bad)
+        self.assertNotIn("\n", bad)
+        self.assertEqual(bad.count("c="), 1)
+        self.assertLessEqual(len(bad.split("&n=")[1]), 3 * 40)
 
     def test_device_code_shapes(self):
         for good in ("ABCDEFGH", "ABCD-EFGH", "2345-6789"):

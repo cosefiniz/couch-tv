@@ -99,6 +99,29 @@ class AccountLinkTest {
         assertEquals("unlinked", AccountLink.readInbox(401, "", null).getString("state"))
         assertEquals(90L, AccountLink.readInbox(429, """{"error":"slow_down","retry_after":90}""", "90").getLong("wait"))
         assertEquals("https://couchtv.joshuaseage.com", AccountLink.STUDIO)
+        // a build made without -PstudioTestUrl (every release and every normal debug build) asks Couch TV Studio itself
+        if (BuildConfig.STUDIO_TEST.isEmpty()) assertEquals(AccountLink.STUDIO, AccountLink.studio())
+        // a normal build keeps its config; a debug build with a test site points design_store at it (never the live store)
+        if (BuildConfig.STUDIO_TEST.isEmpty()) assertNull(AccountLink.testStoreBase())
+        assertNull(AccountLink.testStoreBase(AccountLink.STUDIO))
+        assertEquals("http://127.0.0.1:5571", AccountLink.testStoreBase("http://127.0.0.1:5571"))
+        assertNull(AccountLink.testStoreBase("http://127.0.0.1"))
+        assertNull(AccountLink.testStoreBase("http://localhost:5571"))
+        assertEquals("https://test.example.org", AccountLink.testStoreBase("https://test.example.org"))
+        assertNull(AccountLink.testStoreBase("http://tv-test.example:8080"))
+        assertEquals("", AccountLink.testStoreLine(null))
+        assertTrue(AccountLink.testStoreLine("http://127.0.0.1:5571").contains("design_store: \"http://127.0.0.1:5571\""))
+        // the pool call follows the same switch (S8)
+        assertEquals(AccountLink.studio() + "/v1/setup/pool", AccountLink.poolUrl())
+    }
+
+    // "Remove my keys" on the website: the store says drop_keys once in the inbox answer, and the page drops the account's keys
+    @Test fun inboxCarriesTheDropKeysFlag() {
+        val r = AccountLink.readInbox(200, """{"items":[],"poll":60,"drop_keys":true}""", null)
+        assertEquals("none", r.getString("state"))
+        assertTrue(r.getBoolean("drop_keys"))
+        assertFalse(AccountLink.readInbox(200, """{"items":[],"poll":60}""", null).has("drop_keys"))
+        assertTrue(AccountLink.readInbox(200, """{"items":[{"code":"$code","title":"x"}],"poll":60,"drop_keys":true}""", null).getBoolean("drop_keys"))
     }
 
     @Test fun inboxStates() {
@@ -198,5 +221,32 @@ class AccountLinkTest {
         assertTrue(StartRules.seen(kv, a))
         repeat(40) { StartRules.seen(kv, "s$it") }
         assertTrue(kv.get("starts")!!.split(",").size <= 12)
+    }
+
+    // the pool (lane C): only a readings ask or one of three switches goes to Studio; the answer never grows past what was read
+    @Test fun poolSendsOnlyKnownActions() {
+        assertEquals("{}", AccountLink.poolBody("").toString())
+        assertEquals("{}", AccountLink.poolBody(null).toString())
+        val a = AccountLink.poolBody("{\"id\":\"a1\",\"kind\":\"heater\",\"dev\":1,\"value\":1,\"extra\":\"x\"}")!!.getJSONObject("action")
+        assertEquals("heater", a.getString("kind"))
+        assertEquals(1, a.getInt("dev"))
+        assertEquals(1, a.getInt("value"))
+        assertFalse(a.has("extra"))
+        assertFalse(AccountLink.poolBody("{\"kind\":\"pump\",\"dev\":0,\"value\":null}")!!.getJSONObject("action").has("value"))
+        for (bad in listOf("{\"kind\":\"lock\",\"dev\":1}", "{\"kind\":\"pump\"}", "{\"kind\":\"pump\",\"dev\":999}", "{\"kind\":\"light\",\"dev\":1,\"value\":9}", "not json"))
+            assertNull(bad, AccountLink.poolBody(bad))
+    }
+
+    @Test fun poolAnswers() {
+        assertEquals("unlinked", AccountLink.readPool(401, null, null).getString("error"))
+        assertEquals("throttle", AccountLink.readPool(429, null, "a1").getString("error"))
+        assertEquals("a1", AccountLink.readPool(429, null, "a1").getString("id"))
+        assertFalse(AccountLink.readPool(200, "x".repeat(20000), null).getBoolean("ok"))
+        assertFalse(AccountLink.readPool(200, "{\"ok\":true}", "../bad").has("id"))
+        assertTrue(AccountLink.readPool(200, "{\"ok\":true,\"pool\":{\"ok\":true,\"temp\":27}}", null).getBoolean("ok"))
+    }
+
+    @Test fun poolWithoutALinkIsUnlinked() {
+        assertEquals("unlinked", AccountLink.pool(Mem(), "").getString("error"))
     }
 }

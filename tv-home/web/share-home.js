@@ -1,4 +1,4 @@
-// Share this home (Home settings, Designs). Turns the home this TV shows now (made on the TV,
+// Share this home (Settings, More, Designs). Turns the home this TV shows now (made on the TV,
 // from the phone, the scenes or config.json, or a Couch TV Studio design) into a Couch TV Studio design,
 // hands it to the design store, and shows a QR code and a short code. On a phone,
 // <store>/design/?from=<code> opens it in Couch TV Studio, to change it and share or sell it.
@@ -60,6 +60,7 @@
       if (scenes.length) home.scenes = scenes;
       if (snap.scene_seconds > 0) home.scene_seconds = Math.round(snap.scene_seconds);
       ["glass", "clock_style"].forEach(function (k) { if (typeof snap[k] === "string") home[k] = snap[k]; });
+      if (snap.digits === "arab" || snap.digits === "latin") home.digits = snap.digits;
       ["glass_icons", "ambient_weather", "ambient_sun_grade", "lighter", "keep_watching", "now_playing", "moving_tiles"].forEach(function (k) { if (typeof snap[k] === "boolean") home[k] = snap[k]; });
       // the Night dock's style (classic, or the Mac-style wave)
       if (snap.dock_style === "mac" || snap.dock_style === "classic") home.dock = snap.dock_style;

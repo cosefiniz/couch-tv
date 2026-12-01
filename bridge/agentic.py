@@ -48,6 +48,11 @@ UI_DUMP = ("uiautomator dump /sdcard/couch-ui.xml >/dev/null 2>&1; cat /sdcard/c
 STOP_WORDS = re.compile(
     r"\b(sign in|sign-in|log in|login|password|create account|sign up|subscribe|start (?:your )?free trial|"
     r"buy|purchase|payment|add payment|credit card|redeem|verify it'?s you)\b", re.I)
+# Buttons that undo or remove things on the TV itself (Settings, an app's info page). Not part of
+# STOP_WORDS: a job does not stop at a screen with them, only tap will not press them.
+HARM_WORDS = re.compile(
+    r"\b(factory (?:data )?reset|reset|erase|wipe|format|clear (?:data|storage|cache)|uninstall|disable|"
+    r"developer options|delete (?:account|profile|all|everything))\b", re.I)
 PRICE = re.compile(r"^(?:A\$|US\$|\$|£|€)\s?\d|^\d+[.,]\d\d\s?(?:\$|€|£)?$")
 
 
@@ -151,7 +156,11 @@ async def h_tap(request):
                 vars={"label": label},
             )
     elif "x" in data and "y" in data:
-        target = {"label": "", "x": int(data["x"]), "y": int(data["y"])}
+        x, y = int(data["x"]), int(data["y"])
+        # The smallest labelled item under the point, so a tap by x and y meets the same refusals.
+        hit = [i for i in items if i["label"] and i["box"][0] <= x < i["box"][2] and i["box"][1] <= y < i["box"][3]]
+        small = min(hit, key=lambda i: (i["box"][2] - i["box"][0]) * (i["box"][3] - i["box"][1]), default=None)
+        target = {"label": small["label"] if small else "", "x": x, "y": y}
     else:
         raise S.ApiError(400, "label (or x and y) is required", key="err_label_or_xy_required")
     if target["label"] and (STOP_WORDS.search(target["label"]) or PRICE.match(target["label"])):
@@ -160,6 +169,14 @@ async def h_tap(request):
             f"not pressing {target['label']}: paying, signing up and signing in "
             "are for the person to do on the TV",
             key="err_not_pressing_sensitive",
+            vars={"label": target["label"]},
+        )
+    if target["label"] and HARM_WORDS.search(target["label"]):
+        raise S.ApiError(
+            403,
+            f"not pressing {target['label']}: resetting, erasing and removing things "
+            "are for the person to do on the TV",
+            key="err_not_pressing_harmful",
             vars={"label": target["label"]},
         )
     await S.tv.adb("shell", f"input tap {target['x']} {target['y']}", timeout=8)

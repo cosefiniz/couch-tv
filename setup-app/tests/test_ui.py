@@ -63,7 +63,16 @@ class Page(unittest.TestCase):
         pg.click("#setup-start")
         pg.wait_for_selector("#found .tvc")
         pg.locator("#found .tvc").nth(which).get_by_role("button", name="Set up this TV").click()
+        # a signed out Setup that links accounts asks "Link this TV to your account" first: these tests skip it
+        pg.wait_for_selector('section[data-step="plan"]:not([hidden]), section[data-step="link"]:not([hidden])', timeout=20000)
+        if step(pg) == "link":
+            pg.click("#lk-skip")
         pg.wait_for_selector('section[data-step="plan"]:not([hidden])', timeout=20000)
+
+    def code_panel(self, pg):
+        """The typed code panel on Finish. Linking by code is no longer offered on screen (Link this TV opens the
+        website instead), but a hand off still arrives as a code: this opens the panel to test that way in."""
+        pg.evaluate("document.getElementById('fl-panel').hidden = false")
 
     def install(self, pg, name=None):
         if name:
@@ -100,6 +109,9 @@ class Page(unittest.TestCase):
 
     def to_plan_from_find(self, pg):
         pg.locator("#found .tvc").nth(0).get_by_role("button", name="Set up this TV").click()
+        pg.wait_for_selector('section[data-step="plan"]:not([hidden]), section[data-step="link"]:not([hidden])', timeout=20000)
+        if step(pg) == "link":
+            pg.click("#lk-skip")
         pg.wait_for_selector('section[data-step="plan"]:not([hidden])', timeout=20000)
 
     def test_back_on_the_plan_page_button_too(self):
@@ -121,6 +133,52 @@ class Page(unittest.TestCase):
         pg.click("#tidy-skip")
         pg.wait_for_selector('section[data-step="done"]:not([hidden])', timeout=30000)
         self.assertTrue(pg.is_enabled("#back"))
+
+    def ha_choice(self, installed, section=True):
+        """S7: the plan screen with this computer's Home Assistant set for the TV (pretend) and the TV already having `installed`.
+        Returns the page and the replace_ha values make_home was asked with."""
+        from unittest import mock
+        asked = []
+        real = uh.steps.make_home
+
+        def make_home(*a, **kw):
+            asked.append(kw.get("replace_ha"))
+            return real(*a, **kw)
+        for patch in (mock.patch.object(uh.server.smarthome, "tv_section", lambda tv_id: {"url": "http://homeassistant.local:8123"} if section else None),
+                      mock.patch.object(uh.server, "_rows", lambda: {"": "tv_abc123"}),
+                      mock.patch.object(uh.server.steps, "make_home", make_home)):
+            patch.start()
+            self.addCleanup(patch.stop)
+        pg = self.open(uh.Harness(installed=installed))
+        self.to_plan(pg)
+        pg.wait_for_function("document.getElementById('plan-list').children.length > 0")
+        return pg, asked
+
+    def test_ha_choice_shows_for_a_tv_with_our_app_and_something_to_send(self):
+        pg, _ = self.ha_choice(("app.couchtv.launcher",))
+        self.assertTrue(pg.is_visible("#ha-row"))
+        self.assertIn("Send this computer's Home Assistant to it?", pg.inner_text("#ha-row"))
+
+    def test_ha_choice_is_not_asked_of_a_tv_with_none_of_our_apps(self):
+        pg, _ = self.ha_choice(())                      # sent it without asking
+        self.assertFalse(pg.is_visible("#ha-row"))
+
+    def test_ha_choice_is_not_asked_when_there_is_nothing_to_send(self):
+        pg, _ = self.ha_choice(("dev.couchtv.ontv",), section=False)
+        self.assertFalse(pg.is_visible("#ha-row"))
+
+    def test_ha_choice_keep_is_the_default(self):
+        pg, asked = self.ha_choice(("app.couchtv.launcher",))
+        self.assertTrue(pg.is_checked("#ha-send-keep"))
+        self.assertFalse(pg.is_checked("#ha-send-yes"))
+        self.install(pg)
+        self.assertEqual(asked, [False])                # untouched: keep what the TV has
+
+    def test_ha_choice_send_it_sends_replace_ha(self):
+        pg, asked = self.ha_choice(("app.couchtv.launcher",))
+        pg.check("#ha-send-yes")
+        self.install(pg)
+        self.assertEqual(asked, [True])
 
     def test_back_from_finish_does_not_install_again(self):
         pg = self.open(uh.Harness())
@@ -327,7 +385,7 @@ class Page(unittest.TestCase):
         pg = self.open(harness)
         self.to_plan(pg)
         self.install(pg)
-        pg.click("#link-cta")
+        self.code_panel(pg)
         pg.fill("#fl-code", "ABCD-EFGH")
         pg.click("#fl-go")
         pg.wait_for_selector("#link-ask:not([hidden])")
@@ -355,7 +413,7 @@ class Page(unittest.TestCase):
                 uh.real_sleep(7)                 # the answer is slow: the 5 s look shows the question before it
             return r
         with mock.patch.object(server, "api", slow):
-            pg.click("#link-cta")
+            self.code_panel(pg)
             pg.fill("#fl-code", "ABCD-EFGH")
             pg.click("#fl-go")
             pg.wait_for_selector("#link-ask:not([hidden])", timeout=6500)
@@ -368,7 +426,7 @@ class Page(unittest.TestCase):
         pg.click("#another-go")
         pg.wait_for_selector("#found .tvc")
         pg.locator("#found .tvc").nth(1).get_by_role("button", name="Set up this TV").click()
-        pg.wait_for_selector('section[data-step="plan"]:not([hidden])', timeout=20000)
+        pg.wait_for_selector('section[data-step="plan"]:not([hidden]), section[data-step="link"]:not([hidden])', timeout=20000)
         pg.click("#link-ask-yes")                # signs Setup in, which is what it asks
         pg.wait_for_selector("#acct-top:not([hidden])")
         pg.wait_for_timeout(1500)
@@ -382,6 +440,74 @@ class Page(unittest.TestCase):
         pg.wait_for_selector("#acct-top:not([hidden])")
         pg.wait_for_timeout(1000)
         self.assertNotIn("/api/link-tv", self.calls())
+
+    # ---- Link this TV, no codes (mockup 1 of 27 Nov 2026) ----
+
+    def to_link_step(self, pg):
+        pg.click("#setup-start")
+        pg.wait_for_selector("#found .tvc")
+        pg.locator("#found .tvc").nth(0).get_by_role("button", name="Set up this TV").click()
+        pg.wait_for_selector('section[data-step="link"]:not([hidden])', timeout=20000)
+
+    def test_link_step_comes_before_the_plan_with_the_words_of_the_mockup(self):
+        pg = self.open(uh.Harness(stub=uh.stub_account()))
+        self.to_link_step(pg)
+        body = visible_text(pg)
+        self.assertIn("Link this TV to your account", body)
+        self.assertIn("Your designs, people, photos and town then arrive on this TV finished.", body)
+        self.assertIn("Skip linking", body)
+        self.assertIn("The TV will show empty cards until you link it.", body)
+        self.assertTrue(pg.is_visible("#lk-go"))
+        self.assertTrue(pg.is_hidden("#lk-wait"))
+        self.assertTrue(pg.is_hidden("#fl-code"), "no code to type")
+        self.assertNotIn("code", pg.inner_text('section[data-step="link"]').lower())
+
+    def test_skip_linking_goes_on_and_back_goes_to_the_tv_list(self):
+        pg = self.open(uh.Harness(stub=uh.stub_account()))
+        self.to_link_step(pg)
+        pg.click("#lk-skip")
+        pg.wait_for_selector('section[data-step="plan"]:not([hidden])')
+        self.assertTrue(pg.is_hidden("#acct-top"))
+        pg.click("#back")
+        self.assertEqual(step(pg), "find")
+
+    def test_link_this_tv_waits_for_the_website_then_moves_on_with_no_question(self):
+        pg = self.open(uh.Harness(stub=uh.stub_account()))
+        self.to_link_step(pg)
+        pg.click("#lk-go")
+        self.assertTrue(pg.is_visible("#lk-wait"))
+        self.assertIn("Waiting for you to say Yes in your browser", pg.inner_text("#lk-wait"))
+        pg.wait_for_selector("#lk-code-row:not([hidden])", timeout=5000)
+        self.assertIn("ABCD-EFGH", pg.inner_text("#lk-code-row"), "the code to compare with the website")
+        pg.wait_for_selector('section[data-step="plan"]:not([hidden])', timeout=15000)
+        self.assertTrue(pg.is_hidden("#link-ask"), "the website's Yes is the only question")
+        self.assertTrue(pg.is_visible("#acct-top"))
+        self.assertIn("Signed in as Sam", pg.inner_text("#plan-account"))
+        self.assertIn("/api/device/start", self.calls())
+        pg.click("#back")
+        self.assertEqual(step(pg), "find")
+
+    def test_link_this_tv_that_runs_out_says_so_and_can_try_again(self):
+        stub = dict(uh.stub_account(), **{"/v1/setup/device/poll": {"_status": 401, "error": "That sign in ran out. Start again in Setup.", "code": "expired"}})
+        pg = self.open(uh.Harness(stub=stub))
+        self.to_link_step(pg)
+        pg.click("#lk-go")
+        pg.wait_for_selector("#lk-status:not([hidden])", timeout=15000)
+        self.assertIn("Press Link this TV to try again", pg.inner_text("#lk-status"))
+        self.assertIn("Not linked. The request was ended or ran out.", pg.inner_text("#lk-status"))
+        self.assertTrue(pg.is_hidden("#lk-code-row"))
+        self.assertTrue(pg.is_enabled("#lk-go"))
+        self.assertTrue(pg.is_hidden("#lk-wait"))
+
+    def test_finish_link_it_uses_the_website_not_a_code(self):
+        pg = self.open(uh.Harness(stub=uh.stub_account()))
+        self.to_plan(pg)
+        self.install(pg)
+        pg.click("#link-cta")
+        self.assertTrue(pg.is_hidden("#fl-panel"), "no code box")
+        pg.wait_for_selector("#studio-cta:not([hidden])", timeout=25000)
+        self.assertEqual(self.calls().count("/api/link-tv"), 1)
+        self.assertIn("already linked", pg.inner_text("#fin-cap"))
 
     def test_tidy_never_shows_the_last_tvs_switches_and_never_gets_stuck(self):
         from couchtv_setup import server, tidy
@@ -432,7 +558,7 @@ class Page(unittest.TestCase):
                 raise server.TvError("Gone.", "no_tv")
             return orig(method, path, body)
         with mock.patch.object(server, "api", api):
-            pg.click("#link-cta")
+            self.code_panel(pg)
             pg.fill("#fl-code", "ABCD-EFGH")
             pg.click("#fl-go")
             pg.click("#link-ask-yes")

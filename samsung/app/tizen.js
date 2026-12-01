@@ -186,6 +186,8 @@
   "use strict";
   var S = window.COUCH_TIZEN || {};
   var MAP = window.COUCH_TIZEN_APPS || {};
+  var OWN_LOGOS = {};   // samsung/my-logos/<id or name>.png, for apps with no entry in MAP
+  (window.COUCH_TIZEN_OWN_LOGOS || []).forEach(function (n) { OWN_LOGOS[n] = true; });
   var SELF = "CouchTVApp.Home";
   var BRIDGE = ((location.search.match(/[?&]api=([^&]+)/) || [])[1] || "");
   BRIDGE = decodeURIComponent(BRIDGE);
@@ -258,7 +260,8 @@
         shown.push({ package: pkg, label: MAP[pkg].name || a.name });
       } else if (!pkg && a.show && STORE.test(a.packageId || "") && !HIDE.test(a.name || "") && !byPkg[a.id]) {
         byPkg[a.id] = a;
-        shown.push({ package: a.id, label: a.name });
+        // a store tagline is left off the tile ("ZEE5 - Movies, Shows, LiveTV, ..." is "ZEE5")
+        shown.push({ package: a.id, label: String(a.name || "").split(/\s+[-–—|:]\s+|:\s+/)[0] || a.name });
       }
     });
     if (SKY_PORT) shown.unshift({ package: SKY, label: "Sky" });
@@ -344,7 +347,8 @@
   // ---------- a Sky box on an HDMI input ("sky_hdmi" in this TV's entry in config.json) ----------
   // tvwindow shows the input full screen in front of this app. The Sky remote talks to the box, so
   // it keeps working; Back on the Samsung remote closes the window and returns to the home.
-  // With no "sky_hdmi", this TV has no Sky tile.
+  // With no "sky_hdmi", this TV has no Sky tile. The same window shows a console from home.inputs
+  // (or tvs[].inputs) in config.json: app.js asks TVOS.openInput("HDMI_<port>") for that tile.
   function skyNote(text) {
     send("log", "sky: " + text);
     var n = document.getElementById("sky-note");
@@ -362,20 +366,32 @@
 
   function errText(e) { return (e && e.name ? e.name + ": " : "") + ((e && e.message) || String(e)); }
 
+  var hdmiName = "Sky";
   function closeSky() {
     skyOn = false;
-    try { tizen.tvwindow.hide(function () {}, function (e) { skyNote("Sky did not close. " + errText(e)); }); }
-    catch (e) { skyNote("Sky did not close. " + errText(e)); }
+    try { tizen.tvwindow.hide(function () {}, function (e) { skyNote(hdmiName + " did not close. " + errText(e)); }); }
+    catch (e) { skyNote(hdmiName + " did not close. " + errText(e)); }
   }
 
-  function openSky() {
-    function failed(step, e) { skyOn = false; skyNote("Sky did not open (" + step + "). " + errText(e)); }
+  function openSky() { return openHdmi(SKY_PORT, "Sky"); }
+
+  // An input tile from home.inputs: its id is "HDMI_<port>" (app.js, resolveInputs, when the TV
+  // lists no inputs of its own, which a Samsung never does).
+  function openInput(id) {
+    var m = /^HDMI_([1-4])$/.exec(String(id || ""));
+    if (!m) return false;
+    return openHdmi(parseInt(m[1], 10), "HDMI " + m[1]);
+  }
+
+  function openHdmi(port, name) {
+    hdmiName = name;
+    function failed(step, e) { skyOn = false; skyNote(name + " did not open (" + step + "). " + errText(e)); }
     try {
       tizen.systeminfo.getPropertyValue("VIDEOSOURCE", function (info) {
         var list = (info && info.connected) || [], src = null;
-        list.forEach(function (s) { if (s.type === "HDMI" && s.number === SKY_PORT) src = s; });
+        list.forEach(function (s) { if (s.type === "HDMI" && s.number === port) src = s; });
         if (!src) {
-          failed("HDMI " + SKY_PORT + " not connected", "The TV lists: " +
+          failed("HDMI " + port + " not connected", "The TV lists: " +
             (list.map(function (s) { return s.type + " " + s.number; }).join(", ") || "nothing"));
           return;
         }
@@ -438,6 +454,17 @@
     var m = MAP[pkg];
     if (m && m.logo) return "logos/" + pkg + ".png";
     var a = byPkg[pkg];
+    var own = [pkg].concat(a ? [a.id, a.packageId, a.name] : []).filter(function (n) { return n && OWN_LOGOS[n]; })[0];
+    if (own) return "logos/" + own + ".png";
+    // the TV hands couch-tv no other app's icon file (a QN90F, Tizen 9.0): the bridge finds the app's
+    // icon by its name (bridge/appicons.py). A picture that fails shows the app's name instead.
+    var name = (a && a.name) || (m && m.name);
+    if (BRIDGE && name) {
+      var q = ["name=" + encodeURIComponent(name)];
+      if (TV_ID) q.push("tv=" + TV_ID);
+      if (S.key) q.push("key=" + encodeURIComponent(S.key));
+      return BRIDGE + "/api/tizen/icon?" + q.join("&");
+    }
     if (a && a.iconPath) return /^[a-z]+:/.test(a.iconPath) ? a.iconPath : "file://" + a.iconPath;
     return null;
   }
@@ -446,6 +473,7 @@
     apps: function () { return JSON.stringify(shown); },
     launch: launch,
     iconUrl: iconUrl,
+    openInput: openInput,
     bannerUrl: function () { return null; },
     // Home settings, About: couch-tv's version (it said "Web preview" on a Samsung, 20 Nov 2026)
     version: function () { return String(S.version || ""); },

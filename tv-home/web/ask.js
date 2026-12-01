@@ -329,7 +329,7 @@
   function useDesign(code, who) {
     var C = W.CouchDesignCode, by = who === "phone" ? "your phone" : "your AI";
     if (!C || !C.get || !C.readCode(code)) { banner({ from: "Couch TV", text: "A design was sent, but this TV cannot get designs. Update Couch TV.", seconds: 15 }); return; }
-    if (studioOff()) { banner({ from: "Couch TV", text: "A design came from " + by + ". Designs are switched off on this TV, so it was not used. To use designs, turn them on in Home settings, Designs.", seconds: 20 }); return; }
+    if (studioOff()) { banner({ from: "Couch TV", text: "A design came from " + by + ". Designs are switched off on this TV, so it was not used. To use designs, turn them on in Settings, More, Designs.", seconds: 20 }); return; }
     banner({ from: "Couch TV", text: "Getting the design from " + by + "...", seconds: 20 });
     C.get(code).then(function () {
       // "Use this design?" comes first, as for a code typed at the TV; this TV's on or off choice is left as it is
@@ -610,6 +610,8 @@
 
   var API = {
     providers: function () { return PROVIDERS.map(function (p) { return { id: p.id, name: p.name, base: p.base, model: p.model, key: p.key, where: p.where }; }); },
+    // does the key kept on this TV end with these characters? (the account's key is dropped only if it is still the one it gave)
+    keyEnds: function (tail) { var m = getItem(SECRET_KEY, true) || ""; return !!m && !!tail && m.slice(-String(tail).length) === String(tail); },
     status: status, save: save, forget: forget, ask: ask, open: open, close: close, isOpen: function () { return !!sheet; }, off: off,
     last: function () { return last; }, message: function () { return message; },
     on: function (f) { listeners.push(f); },

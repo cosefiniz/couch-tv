@@ -498,13 +498,13 @@ enum DesignNotHere {
         "slideshow": "Slideshow", "mosaic": "Photo mosaic", "artframe": "Art frame", "memory": "On this day",
         "keep": "Keep watching", "keeprow": "Keep watching row", "upnext": "Up next", "picks": "Picks for you", "app": "One app",
         "folder": "App folder", "dock": "Dock", "appgrid": "App grid", "games": "Games", "nowplaying": "Now playing",
-        "soundscape": "Soundscape", "queue": "Up next queue", "speakers": "Speakers", "aircon": "Aircon", "scenes": "Scenes",
+        "soundscape": "Soundscape", "speakers": "Speakers", "aircon": "Aircon", "scenes": "Scenes",
         "controls": "Control Centre", "camera": "Camera", "doorbell": "Doorbell", "energy": "Solar and energy",
         "sensor": "Sensor", "battery": "Batteries", "bins": "Bin night", "people": "People", "agenda": "Agenda",
         "note": "Family note", "list": "List", "card": "Custom card", "quote": "Quote", "word": "Word of the day",
         "news": "Headlines", "sports": "Scores", "stocks": "Markets", "commute": "Commute", "welcome": "Welcome words",
         "quick": "Quick buttons", "wifi": "Guest Wi-Fi", "guide": "House guide", "screentime": "Screen time", "ask": "Ask AI",
-        "agent": "From your AI", "stack": "Smart stack"
+        "agent": "From your AI", "stack": "Smart stack", "pool": "Pool", "tvsettings": "TV settings"
     ]
     static let line = "Shows on Google TV, Android TV and Fire TV"
     static func name(_ kind: String) -> String { names[kind] ?? "This widget" }
@@ -904,7 +904,7 @@ struct DesignWidget: View {
                     if o.ampm == true && !clock24 { Text(DesignDates.ampm(date)).font(HomeFont.inter(h * 0.16, .medium)).foregroundStyle(sub) }
                 }
                 .opacity(kind == "glassclock" ? 0.86 : 1)
-                if o.date == true { Text(DesignDates.text(date, format: nil)).font(HomeFont.inter(max(23, h * 0.13))).foregroundStyle(sub) }
+                if o.date == true && h >= 140 { Text(DesignDates.text(date, format: nil)).font(HomeFont.inter(max(23, h * 0.13))).foregroundStyle(sub) }
             }
             .shadow(color: .black.opacity(0.3), radius: 18, y: 6)
             .frame(width: w, height: h, alignment: frameAlign(o.align))

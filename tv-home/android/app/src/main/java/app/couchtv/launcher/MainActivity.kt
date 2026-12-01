@@ -25,6 +25,7 @@ import android.provider.Settings
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
+import android.view.ViewTreeObserver
 import android.view.WindowManager
 import android.view.ViewGroup
 import android.view.WindowInsets
@@ -73,10 +74,19 @@ class MainActivity : Activity() {
     private var web: WebView? = null
     private var fallback: View? = null
     private var pageReady = false
+        set(value) {
+            field = value
+            if (!value) wakeFrame = null
+        }
     private var loadFailed = false
     private var probing = false
     private var offline = false   // showing the saved copy because the computer is off
     private var resumed = false
+    private class WakeFrame(val token: Any, val web: WebView) {
+        var drawn = false
+    }
+    private var wakeFrame: WakeFrame? = null
+    private var wakeFrameRequest = 0L
     private var waitingForNet = false   // just switched on, no Wi-Fi yet: the first load waits for it
     private val retry = Runnable { if (!pageReady || offline) connect() }
 
@@ -227,6 +237,7 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         resumed = true
+        WakeMask.homeChanged()
         // the page's timers and script were paused while another app or the screensaver was in front
         web?.resumeTimers(); web?.onResume()
         restoreTimeout(resume = true)   // back in front: the normal screen timeout goes back (not for the first moments of a press, see ambientAt)
@@ -272,6 +283,7 @@ class MainActivity : Activity() {
     override fun onPause() {
         super.onPause()
         resumed = false
+        wakeFrame = null
         try {
             val lp = window.attributes
             if (lp.screenBrightness == 0.0f) {
@@ -288,6 +300,57 @@ class MainActivity : Activity() {
         // Not while the page is still loading (the TV's own home flashes up at boot): a paused load
         // would only show the app grid.
         if (pageReady) { web?.onPause(); web?.pauseTimers() }
+    }
+
+    private fun wakeContentReady(token: Any, ownDialog: Boolean): Boolean {
+        if (!resumed || isFinishing || isDestroyed) return false
+        if (ownDialog || fallback?.isShown == true) return true
+        val w = web ?: return false
+        if (!pageReady || !w.isShown) return false
+        val frame = wakeFrame
+        if (frame?.token !== token || frame.web !== w) {
+            requestWakeFrame(WakeFrame(token, w))
+            return false
+        }
+        return frame.drawn
+    }
+
+    /** A loaded page can still be a frame behind after resume, even when it never lost focus in standby. */
+    private fun requestWakeFrame(frame: WakeFrame) {
+        val w = frame.web
+        wakeFrame = frame
+        val request = ++wakeFrameRequest
+        fun stillShowing() = wakeFrame === frame && resumed &&
+            pageReady && web === w && w.isShown && !isFinishing && !isDestroyed
+        val drawn = Runnable {
+            if (stillShowing()) {
+                frame.drawn = true
+                WakeMask.homeChanged()
+            } else if (wakeFrame === frame) wakeFrame = null
+        }
+        w.postVisualStateCallback(request, object : WebView.VisualStateCallback() {
+            override fun onComplete(requestId: Long) {
+                if (!stillShowing()) {
+                    if (wakeFrame === frame) wakeFrame = null
+                    return
+                }
+                // The visual-state callback runs before the draw. Wait for that frame to be submitted.
+                val observer = w.viewTreeObserver
+                if (Build.VERSION.SDK_INT >= 29 && w.isHardwareAccelerated) {
+                    observer.registerFrameCommitCallback { main.post(drawn) }
+                } else {
+                    observer.addOnDrawListener(object : ViewTreeObserver.OnDrawListener {
+                        override fun onDraw() {
+                            main.post {
+                                if (observer.isAlive) observer.removeOnDrawListener(this)
+                                drawn.run()
+                            }
+                        }
+                    })
+                }
+                w.invalidate()
+            }
+        })
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
@@ -587,6 +650,7 @@ class MainActivity : Activity() {
                     removeFallback()
                     view.visibility = View.VISIBLE
                     view.requestFocus()
+                    WakeMask.homeChanged()
                     // the live page is up: bring the saved copy up to date if the page changed
                     if (!offline) prefs.getString("bridge", null)?.let { b -> io.execute { syncOffline(b) } }
                 }
@@ -760,7 +824,16 @@ class MainActivity : Activity() {
         }
     }
 
+    // a debug build made with -PstudioTestUrl points the page's design_store at the same test site (AccountLink.testStoreBase)
     private fun offlineFile(path: String): WebResourceResponse {
+        val r = offlineFileRaw(path)
+        val line = AccountLink.testStoreLine(AccountLink.testStoreBase())
+        if (line.isEmpty() || path.removePrefix("/tv/") != "config.js" || r.statusCode != 200) return r
+        val text = r.data.bufferedReader().readText() + line
+        return WebResourceResponse("application/javascript", "utf-8", ByteArrayInputStream(text.toByteArray()))
+    }
+
+    private fun offlineFileRaw(path: String): WebResourceResponse {
         val rel = path.removePrefix("/tv/").ifEmpty { "index.html" }
         val notFound = { WebResourceResponse("text/plain", "utf-8", 404, "Not found", emptyMap(), ByteArrayInputStream(ByteArray(0))) }
         if (rel.contains("..")) return notFound()
@@ -818,6 +891,10 @@ class MainActivity : Activity() {
 
         @JavascriptInterface
         fun spotifyKey(command: String): Boolean = spotifyPlayer.key(command)
+
+        /** Media session access given (Couch TV Setup grants it from the computer): Now playing for any music app, no computer after. */
+        @JavascriptInterface
+        fun musicAccess(): Boolean = spotifyPlayer.access()
 
         @JavascriptInterface
         fun dailyBingPhoto(): String = bingDailyPhoto.current()
@@ -1003,6 +1080,19 @@ class MainActivity : Activity() {
             io.execute {
                 val r = try { AccountLink.inbox(kv) } finally { inboxBusy.set(false) }
                 main.post { js("window.tv && tv.accountInbox && tv.accountInbox(" + JSONObject.quote(r.toString()) + ")") }
+            }
+            return true
+        }
+
+        // The pool's readings or a switch, through the account (AccountLink.pool, lane C). The link never reaches the page;
+        // the answer comes back through tv.accountPool. False: no link, or the page asked for something else.
+        @JavascriptInterface
+        fun accountPool(arg: String?): Boolean {
+            val kv = AccountLink.kv(this@MainActivity)
+            if (!AccountLink.linked(kv) || AccountLink.poolBody(arg) == null) return false
+            io.execute {
+                val r = AccountLink.pool(kv, arg)
+                main.post { js("window.tv && tv.accountPool && tv.accountPool(" + JSONObject.quote(r.toString()) + ")") }
             }
             return true
         }
@@ -1197,6 +1287,50 @@ class MainActivity : Activity() {
         @JavascriptInterface
         fun removePhoto(name: String) {
             photoFile(name)?.delete()
+        }
+
+        // An account photo (Couch TV Studio, Phase 2): the page hands over the photo's id and the store's short lived link; this
+        // copies the file into the TV's own photo folder as acc_<id>.jpg, so it keeps showing after the link runs out. Only our
+        // store's private photo path over https, no redirects, a JPEG of at most 2 MB. Answers tv.accountPhotoFetched(id, ok).
+        @JavascriptInterface
+        fun fetchAccountPhoto(id: String, url: String) {
+            if (!Regex("[0-9a-f]{24}").matches(id)) return
+            if (!Regex("https://[a-z0-9-]{8,40}\\.supabase\\.co/storage/v1/object/sign/tvd-photos/[0-9a-f-]{36}/[0-9a-f]{24}\\.jpg\\?token=[A-Za-z0-9._-]+").matches(url)) return
+            Thread {
+                var ok = false
+                val name = "acc_$id.jpg"
+                val tmp = java.io.File(photoDir, "acc_$id.part")
+                try {
+                    val c = java.net.URL(url).openConnection() as java.net.HttpURLConnection
+                    c.connectTimeout = 15000
+                    c.readTimeout = 30000
+                    c.instanceFollowRedirects = false
+                    if (c.responseCode == 200) {
+                        val max = 2 * 1024 * 1024
+                        var total = 0
+                        var first = ByteArray(0)
+                        c.inputStream.use { input ->
+                            tmp.outputStream().use { out ->
+                                val buf = ByteArray(16 * 1024)
+                                while (true) {
+                                    val n = input.read(buf)
+                                    if (n < 0) break
+                                    if (total == 0) first = buf.copyOf(minOf(n, 3))
+                                    total += n
+                                    if (total > max) { total = -1; break }
+                                    out.write(buf, 0, n)
+                                }
+                            }
+                        }
+                        val jpeg = first.size == 3 && first[0] == 0xFF.toByte() && first[1] == 0xD8.toByte() && first[2] == 0xFF.toByte()
+                        if (total > 0 && jpeg) ok = tmp.renameTo(java.io.File(photoDir, name))
+                    }
+                } catch (e: Exception) {
+                    ok = false
+                }
+                if (!ok) tmp.delete()
+                main.post { js("window.tv && tv.accountPhotoFetched && tv.accountPhotoFetched('" + id + "', " + ok + ")") }
+            }.start()
         }
 
         // ---------------- Spotify local media session ----------------
@@ -2166,6 +2300,7 @@ class MainActivity : Activity() {
         fallback = scroll
         root.addView(scroll, MATCH)
         grid.getChildAt(0)?.requestFocus()
+        WakeMask.homeChanged()
     }
 
     private fun label(text: String, pad: Int) = TextView(this).apply {
@@ -2211,6 +2346,9 @@ class MainActivity : Activity() {
 
         /** True while the home is resumed (in front). FireWatch checks this after a move to front on Android 10 (issue #202). */
         fun isInFront(): Boolean = shown?.get()?.resumed == true
+
+        internal fun wakeContentReady(token: Any, ownDialog: Boolean): Boolean =
+            shown?.get()?.wakeContentReady(token, ownDialog) == true
 
         /** What onNewIntent does for a Home press, for when FireWatch brought the home back without a new intent. */
         fun backToFirstTile() {

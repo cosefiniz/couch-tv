@@ -2,9 +2,39 @@
 
 Everything that changed in couch-tv, newest first.
 
-The newest release is **0.13.15**. The TV apps come from [the Releases page](https://github.com/Seagey/couch-tv/releases). The bridge, and with option B the home's own screen, run from your copy of this repo, so `git pull` brings their changes.
+The newest release is **0.13.19**. The TV apps come from [the Releases page](https://github.com/Seagey/couch-tv/releases). The bridge, and with option B the home's own screen, run from your copy of this repo, so `git pull` brings their changes.
 
 ## November 2026
+
+### 29 November 2026: release 0.13.19, space inside widgets, a clearer computer route, sharper logos
+
+Each widget can be Snug, Normal or Airy inside. The 45 widgets that said "set up on the TV" now say where to set them up on a computer. The Classic badge and the Loop look have sharp vector logos, the Apple TV icon is redrawn, and the TV settings start on the main content with Get my new design first. The AI help pages and rules point at the couch-tv files on GitHub only. Also the phone remote keeps its TV, the fog scene clock and glass icons are fixed, and Samsung opens Home inputs tiles in the app.
+
+### 28 November 2026: release 0.13.18, the Windows download of Couch TV Setup is back
+
+0.13.17 went out without its Couch TV Setup downloads because the automatic Windows check failed on seven tests that assumed Mac and Linux file modes and paths. 0.13.18 fixes the tests, so the Mac and Windows downloads of Couch TV Setup are on [the Releases page](https://github.com/Seagey/couch-tv/releases) again. The apps on the TV are the same as 0.13.17, with the same key.
+
+### 28 November 2026: release 0.13.17, your account's home on the TV, a smart home step, a pool widget, Fast TV looks and every widget at any size
+
+0.13.17 is on [the Releases page](https://github.com/Seagey/couch-tv/releases). Option C: Home settings, Updates, Update to; it carries the same key as 0.13.16, so a TV on 0.13.16, 0.13.15 or 0.13.14 updates as normal. Other Android TVs: Home settings, Updates, check now.
+
+- **Send arrives with your details:** a design sent to a trusted TV lands with your people, places, photos and keys in place. A TV that is not trusted gets none of the private parts.
+- **A Smart home step in Couch TV Setup:** Home Assistant, Hue, AirTouch and Matter, with each room's TV seeing only its own room. Locks, alarms, garage doors and gates never show on a TV.
+- **A pool widget and AirPlay speaker groups.**
+- **Fast TV, Paper and Ink:** two plain colour looks for slower TVs.
+- **New looks and every widget at any size.**
+- **Also in this release:** Shabbat times and look (PR #350), Samsung app icons by name (PRs #343 to #346), a TCL waking from standby (PR #338), Korean (PR #341) and lighter loading of each TV kind's libraries (PR #339).
+
+### 27 November 2026: release 0.13.16, linking inside Couch TV Setup with no codes, finished sends, sharp icons and slimmer TV settings
+
+0.13.16 is on [the Releases page](https://github.com/Seagey/couch-tv/releases). Option C: Home settings, Updates, Update to; it carries the same key as 0.13.15, so a TV on 0.13.15, 0.13.14 or 0.13.13 updates as normal. Other Android TVs: Home settings, Updates, check now.
+
+- **Link inside Couch TV Setup, no codes:** sign in on the Setup screen, press Yes, and the TV is linked. A link on the same network as your TV, from a Setup you have already trusted, needs only one tap.
+- **Send arrives finished:** a design you send to a trusted TV lands complete, with the people, photos, town and Wi-Fi your account holds, and no extra steps on the TV.
+- **Sharp app icons:** the app icons are drawn at 512 px, so they stay crisp on a big screen.
+- **Slimmer TV settings:** the settings screen is titled Settings and shows fewer rows, with the rest under More.
+- **Clearer Mac download help:** the picture guide shows what the Mac says when it checks Couch TV Setup, and which button to press.
+- **Speed check:** the speed check button is hidden for now.
 
 ### 25 November 2026: release 0.13.15, a redesigned Couch TV Setup that links your TV to your account, Tidy up your TV, and Make it yours
 

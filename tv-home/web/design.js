@@ -31,14 +31,19 @@
   var appsKey = "", clockKey = "", observer = null, gridObserver = null;
 
   // the look settings a design may carry (design.home); Home settings on the TV still win
-  var HOME_KEYS = ["scenes", "scene_seconds", "glass", "glass_icons", "glass_amount", "clock_style", "ambient_weather",
+  var HOME_KEYS = ["scenes", "scene_seconds", "glass", "glass_icons", "glass_amount", "clock_style", "digits", "ambient_weather",
     "ambient_sun_grade", "video_url", "dock", "moving_tiles", "lighter", "keep_watching", "now_playing", "dock_size", "clock"];
+  function dg(s) { return typeof window !== "undefined" && window.I18N && window.I18N.digits ? window.I18N.digits(s) : String(s == null ? "" : s); }
   var FONTS = {
     inter: '"Inter", sans-serif',
     antonio: '"Antonio", "Arial Narrow", sans-serif',
     serif: 'Georgia, "Noto Serif", "Times New Roman", serif',
     mono: '"Roboto Mono", "Droid Sans Mono", Menlo, monospace',
-    condensed: '"Roboto Condensed", "Arial Narrow", sans-serif'
+    condensed: '"Roboto Condensed", "sans-serif-condensed", "Arial Narrow", sans-serif',
+    // one font list everywhere (Phase 3 E1): words, clocks and widgets take the same eight, in the same order
+    rounded: '"Nunito", "Inter", sans-serif',
+    cormorant: '"Cormorant Garamond", Georgia, serif',
+    jost: '"Jost", "Inter", sans-serif'
   };
   // Any Google Fonts family by its name (google-fonts.js, a list made from Google Fonts' public
   // metadata): a design may name up to three. The TV never asks Google: each font's file comes from the
@@ -355,17 +360,17 @@
     "photo", "slideshow", "mosaic", "artframe", "memory",
     "keep", "keeprow", "upnext", "picks",
     "app", "folder", "dock", "appgrid", "games",
-    "nowplaying", "soundscape", "queue", "speakers",
-    "aircon", "scenes", "controls", "camera", "doorbell", "energy", "sensor", "battery",
+    "nowplaying", "soundscape", "speakers",
+    "aircon", "scenes", "controls", "camera", "doorbell", "energy", "sensor", "battery", "pool",
     "bins", "people", "agenda", "note", "list",
     "card", "quote", "word", "news", "sports", "stocks", "commute",
-    "welcome", "quick", "wifi", "guide", "screentime", "ask", "agent", "stack"];
+    "welcome", "quick", "wifi", "guide", "screentime", "ask", "agent", "stack", "tvsettings"];
   // which panel each kind has when its style does not say (glass, solid, colour, paper, none)
   var WPANEL = { clock: "none", tallclock: "none", glassclock: "none", flipclock: "none", date: "none", welcome: "none", quote: "none", quick: "none",
     photo: "none", slideshow: "none", mosaic: "none", artframe: "none", memory: "none", keep: "none", keeprow: "none", upnext: "none", picks: "none",
     app: "none", appgrid: "none", camera: "none", stack: "none", analog: "colour", wordclock: "colour", countdown: "colour", weather: "colour",
     bigtemp: "colour", hourly: "colour", week: "colour", uv: "colour", surf: "colour", screentime: "colour", note: "colour", word: "paper",
-    worldclock: "solid", moon: "solid", timer: "solid", stocks: "solid", battery: "solid", ask: "glass", agent: "glass" };
+    worldclock: "solid", moon: "solid", timer: "solid", stocks: "solid", battery: "solid", ask: "glass", agent: "glass", tvsettings: "glass" };
   // the kinds the remote stops on (they do something with OK); the rest are to look at (GRID.md Focus 6)
   // (and, from 18 Nov 2026, every kind whose OK opens its detail layer, widget-detail.js: a clock opens
   // Timers, the weather the forecast, a photo the slideshow; a widget with nothing real to show opens
@@ -373,11 +378,18 @@
   var WACT = ["keep", "keeprow", "upnext", "picks", "app", "folder", "dock", "appgrid", "games", "nowplaying", "soundscape", "aircon", "scenes", "controls", "people", "quick", "stack",
     "clock", "tallclock", "glassclock", "analog", "flipclock", "wordclock", "timer", "solar", "worldclock", "date", "month", "agenda",
     "weather", "bigtemp", "hourly", "week", "rain", "uv", "sun", "moon", "air", "surf", "photo", "slideshow", "mosaic", "artframe",
-    "camera", "doorbell", "card", "news", "sports", "memory", "queue", "speakers", "energy", "sensor", "battery", "note", "list", "stocks", "commute", "wifi", "guide", "screentime", "ask", "agent"];
+    "camera", "doorbell", "card", "news", "sports", "memory", "speakers", "energy", "sensor", "battery", "pool", "note", "list", "stocks", "commute", "wifi", "guide", "screentime", "ask", "agent", "tvsettings"];
   var WSIZES = ["line", "wline", "tile", "wtile", "small", "tall", "medium", "wide", "large", "xl", "hero", "full", "row8", "row12", "row18"];
+  // Box behind it (Phase 3 item 15): Glass, Solid or None in Couch TV Studio. "colour" and "paper" stay in the
+  // list because every TV out there reads them: Studio shows both as Solid (a colour, or the Paper texture with
+  // no colour), and an older TV keeps drawing them as it always did. texture: a pattern on a solid box.
+  // app_shape and app_colour: how a dock, row, folder or app tile draws its apps (item 16).
+  // day_from and day_to (HH:MM, both or neither): a person's own day for Show "At night" and "In the day";
+  // without them the TV's town's sunrise and sunset decide (item 18b).
   var WSTYLE = { panel: ["glass", "solid", "colour", "paper", "none"], gradient: ["off", "soft"], ink: ["auto", "white", "ink", "accent", "glass", "liquid"],
-    font: ["inter", "antonio", "rounded", "cormorant", "jost"], icons: ["line", "solid", "duotone", "tile", "glass", "playful", "classic"],
-    corners: ["square", "soft", "round", "pill"], shadow: ["none", "soft", "lifted"], show: ["always", "live", "night", "day"] };
+    font: ["inter", "antonio", "rounded", "condensed", "jost", "serif", "cormorant", "mono"], icons: ["line", "solid", "duotone", "tile", "glass", "playful", "classic"],
+    corners: ["square", "soft", "round", "pill"], shadow: ["none", "soft", "lifted"], show: ["always", "live", "night", "day"],
+    texture: ["none", "paper", "linen", "grain"], app_shape: ["circle", "square", "rounded", "words"], app_colour: ["colour", "mono", "own"] };
   var QUICK_IDS = ["sleep", "picture", "look", "soundscape", "screen_off", "headphones", "input", "bluetooth", "network", "tvsettings", "screensaver"];
   var SCENE_IDS = ["night", "fog", "golden", "dawn", "water"];
   var CTL_ICONS = ["light", "lamp", "pendant", "blinds", "lock", "outlet", "speaker", "shield", "fan", "aircon", "tv", "camera", "garage", "light-off"];
@@ -404,6 +416,7 @@
     apps: function (v) {
       var A = typeof window !== "undefined" && window.CouchApps;
       return SAN.list(v, 16, function (p) {
+        if (p === "tvsettings") return p;   // the TV's own settings, as an app (Phase 3 item 17)
         if (!A) return pkgOk(p) && KEEP.indexOf(p) < 0 ? p : undefined;
         if (A.get(p)) return p;
         return pkgOk(p) && KEEP.indexOf(p) < 0 ? A.idOf(p) || undefined : undefined;
@@ -450,12 +463,13 @@
     weather: "place hilo night degrees", bigtemp: "place degrees", hourly: "place hours degrees", week: "place", rain: "label", uv: "label", sun: "label", moon: "hemi", air: "label scale", surf: "label units wind",
     photo: "image fit caption sub", slideshow: "seconds_each caption sub shuffle", mosaic: "count", artframe: "image mat caption sub", memory: "align range ago",
     keep: "", keeprow: "label shows", upnext: "apps sport", picks: "label align",
-    app: "apps", folder: "label apps cols", dock: "apps more", appgrid: "apps cols names", games: "label apps",
-    nowplaying: "", soundscape: "sound volume", queue: "", speakers: "",
+    app: "apps", folder: "label apps cols names", dock: "apps more", appgrid: "apps cols names", games: "label apps",
+    nowplaying: "", soundscape: "sound volume", speakers: "",
     aircon: "entity others", scenes: "label", controls: "label controls cols", camera: "label", doorbell: "", energy: "", sensor: "label", battery: "low",
     bins: "label weekday alt anchor lid_a lid_b bin_a bin_b", people: "names", agenda: "label align days", note: "align byline", list: "label icon align done",
     card: "label text icon", quote: "text sub mood", word: "lang meaning", news: "feed label align count", sports: "label league team align games", stocks: "label tickers align price", commute: "label arrive_h arrive_m buffer weekdays align",
-    welcome: "kicker text sub align source times", quick: "quick align", wifi: "align hidepass", guide: "align", screentime: "align appcount", ask: "label align keep", agent: "label align keep who", stack: ""
+    welcome: "kicker text sub align source times", quick: "quick align", wifi: "align hidepass", guide: "align", screentime: "align appcount", ask: "label align keep", agent: "label align keep who", stack: "",
+    tvsettings: "words"
   };
   // The smart home and music widgets: which of the TV's own Home Assistant things a widget shows,
   // named by entity id only (never a reading, a state or an address). A TV shows one only when it is
@@ -465,8 +479,18 @@
   OPT.cam = haId(/^camera\.[a-z0-9_]{1,64}$/);
   OPT.reading = haId(/^sensor\.[a-z0-9_]{1,64}$/);
   OPT.players = function (v) { return SAN.list(v, 6, haId(/^media_player\.[a-z0-9_]{1,64}$/)); };
+  // the pool widget (lane C, 28 Nov 2026): where its readings come from (Home Assistant, or AstralPool Connect 10 through the
+  // account), and which Home Assistant thing is which part of the pool. Entity ids only, like the others; the Connect 10 approval
+  // code is never here (it is locked in the account and used only by Couch TV Studio's server).
+  OPT.via = function (v) { return SAN.pick(v, ["ha", "connect10"]); };
+  OPT.water = haId(/^sensor\.[a-z0-9_]{1,64}$/);
+  OPT.chlor = haId(/^sensor\.[a-z0-9_]{1,64}$/);
+  OPT.pump = haId(/^(switch|fan)\.[a-z0-9_]{1,64}$/);
+  OPT.heater = haId(/^(switch|climate|water_heater)\.[a-z0-9_]{1,64}$/);
+  OPT.light = haId(/^(light|switch)\.[a-z0-9_]{1,64}$/);
+  WOPT.pool = "label via water pump chlor heater light align";
   // the Welcome widget: where the guest's name comes from. "calendar" means this TV's own bookings
-  // calendar (Home settings, Designs, At home, Guests); the design never carries a name, a
+  // calendar (Settings, More, Designs, At home, Guests); the design never carries a name, a
   // link or a time. times: false hides the check in and check out line.
   OPT.source = function (v) { return SAN.pick(v, ["typed", "calendar"]); };
   // the smart home widgets' own settings Studio can set (widget-caps.js, store "design"): the aircon's
@@ -481,11 +505,11 @@
   OPT.appcount = function (v) { return v === "auto" ? "auto" : SAN.n(v, 0, 8, true); };
   // align: centred unless the design says left or right (seagey, 18 Nov 2026)
   WOPT.controls = "label controls cols switches align"; WOPT.camera = "label cam align"; WOPT.doorbell = "label align picture"; WOPT.energy = "label align now";
-  WOPT.sensor = "label reading align"; WOPT.speakers = "label players align"; WOPT.queue = "label align";
+  WOPT.sensor = "label reading align"; WOPT.speakers = "label players align";
   // the watching, apps and music widgets' own settings (widget-caps.js settings, store "design")
   OPT.mix = function (v) { return SAN.pick(v, ["all", "others", "mine"]); }; OPT.buttons = SAN.b; OPT.cover = SAN.b;
   OPT.turn = function (v) { return SAN.pick(v, [0, 10, 20, 30, 60]); };
-  WOPT.picks = "label align mix"; WOPT.nowplaying = "buttons cover"; WOPT.queue = "label align count"; WOPT.stack = "turn";
+  WOPT.picks = "label align mix"; WOPT.nowplaying = "buttons cover"; WOPT.stack = "turn";
   // settings that were kept on the TV only, with nothing private in them, now in the design too (0.13.10,
   // widget-caps.js store "design"), so Couch TV Studio can set them; a TV's own choice still wins:
   // temperature in, the moon's half of the world, the air quality scale, the surf's units, the
@@ -498,16 +522,41 @@
   OPT.wind = function (v) { return SAN.pick(v, ["auto", "kmh", "kn", "mph"]); };
   OPT.volume = function (v) { return SAN.n(v, 10, 100, true); };
   OPT.hidepass = SAN.b;
+  // the TV settings tile's words: "TV settings", "Settings", or the gear alone
+  OPT.words = function (v) { return SAN.pick(v, ["full", "short", "none"]); };
   // a countdown to a day that moves each year: the TV works the date out (widgets.js RULES); "date" is the day and month
   OPT.rule = function (v) { return SAN.pick(v, ["date", "easter", "mothers_day", "fathers_day", "fathers_day_june"]); };
+  // a time of day as "HH:MM" (24 hour), else undefined
+  function hhmm(v) { var m = typeof v === "string" && /^([01]\d|2[0-3]):([0-5]\d)$/.exec(v); return m ? v : undefined; }
   function sanWStyle(src) {
     src = obj(src);
     var out = {};
     Object.keys(WSTYLE).forEach(function (k) { put(out, k, SAN.pick(src[k], WSTYLE[k])); });
     if (out.font === undefined) put(out, "font", gfont(src.font));   // or any Google Fonts family by name
     put(out, "colour", SAN.c(src.colour)); put(out, "accent", SAN.c(src.accent)); put(out, "opacity", SAN.n(src.opacity, 0.2, 1));
+    var df = hhmm(src.day_from), dt = hhmm(src.day_to);
+    if (df && dt && df !== dt) { out.day_from = df; out.day_to = dt; }
     return Object.keys(out).length ? out : undefined;
   }
+  // Opening an older design (Phase 3 item 15): a box colour only ever showed on a "colour" box, so on any other
+  // box it is dropped (the look stays exactly as it was, and Studio's Solid row never shows a colour that is not
+  // there). A texture on a see through box (glass, none) is dropped the same way; "paper" as a texture on a
+  // plain solid box is the Paper box itself.
+  function tidyBox(kind, st) {
+    if (!st) return st;
+    var panel = st.panel || WPANEL[kind] || "glass";
+    if (st.colour && panel !== "colour") delete st.colour;
+    if (st.texture === "none" || ((panel === "glass" || panel === "none") && st.texture)) delete st.texture;
+    if (panel === "solid" && st.texture === "paper") { st.panel = "paper"; delete st.texture; }
+    if (panel === "paper" && st.texture === "paper") delete st.texture;
+    return Object.keys(st).length ? st : undefined;
+  }
+  // "Space inside" (fix-1129, Phase 3 item 11b): Snug (the content fills its box edge to edge), Normal (the default, never
+  // written) or Airy (space left on purpose, as a look). Every kind that draws content in a box takes it; a stack
+  // draws its own widgets and the photo kinds fill their box, so they do not.
+  OPT.space = function (v) { return SAN.pick(v, ["snug", "airy"]); };   // "normal" is the default, so it is never kept
+  var NO_SPACE = ["stack", "photo", "slideshow", "mosaic", "artframe"];
+  WKINDS.forEach(function (k) { if (NO_SPACE.indexOf(k) < 0 && String(WOPT[k] || "").split(" ").indexOf("space") < 0) WOPT[k] = (String(WOPT[k] || "") + " space").trim(); });
   function sanWOpts(kind, src) {
     src = obj(src);
     var out = {};
@@ -515,11 +564,13 @@
     return Object.keys(out).length ? out : undefined;
   }
   function sanWidget(src, out, inStack) {
-    var kind = SAN.pick(src.kind, WKINDS);
+    // the Spotify queue widget was dropped (28 Nov 2026: each person would need their own Spotify developer app). A design that
+    // still has one shows Now playing in its place, so the home keeps its music widget.
+    var kind = src.kind === "queue" ? "nowplaying" : SAN.pick(src.kind, WKINDS);
     if (!kind || (inStack && kind === "stack")) return false;
     out.kind = kind;
     put(out, "size", typeof src.size === "string" && (WSIZES.indexOf(src.size) >= 0 || /^\d{1,2}x\d{1,2}$/.test(src.size)) ? src.size : undefined);
-    put(out, "style", sanWStyle(src.style));
+    put(out, "style", tidyBox(kind, sanWStyle(src.style)));
     put(out, "opts", sanWOpts(kind, src.opts));
     if (inStack) return true;
     put(out, "start", SAN.b(src.start)); put(out, "pinned", SAN.b(src.pinned));
@@ -578,7 +629,7 @@
     }
     return out;
   }
-  var HOME_PICK = { glass: ["on", "lite", "off"], clock_style: ["frosted", "liquid"], dock: ["classic", "mac"], clock: ["12h", "24h"] };
+  var HOME_PICK = { glass: ["on", "lite", "off"], clock_style: ["frosted", "liquid"], digits: ["latin", "arab"], dock: ["classic", "mac"], clock: ["12h", "24h"] };
   var HOME_BOOL = ["glass_icons", "ambient_weather", "ambient_sun_grade", "moving_tiles", "lighter", "keep_watching", "now_playing"];
   function sanitize(raw) {
     NOTES = [];
@@ -825,7 +876,8 @@
     // sits over it (frosted panels most of all). A slow TV keeps the still picture (bg-video.js).
     if (bg.image && bg.video) out.push(["Video background", 24, "bgvideo"]);
     else if (home.scenes && home.scenes.length === 1) out.push(["One scene", 2, "scene"]);
-    else out.push(["Scenes taking turns", 6, "scenes"]);
+    // a plain colour background draws no scene behind it (Fast TV, 28 Nov 2026): nothing to charge
+    else if (!bg.colour || bg.image) out.push(["Scenes taking turns", 6, "scenes"]);
     if (bg.blur) out.push(["Blurred background", bg.blur > 8 ? 14 : 8, "blur"]);
     ["people", "quick", "keep_watching", "dock"].forEach(function (k) {
       var e = obj(E[k]);
@@ -862,6 +914,9 @@
     // time the words change; weighed like a frosted card (3 each)
     var ltext = inked("liquid");
     if (ltext) out.push(["Liquid glass words (" + ltext + ")", ltext * 3, "liquidtext"]);
+    // a texture on a solid box (Paper with a colour, Linen, Grain): one more layer to draw, 1 each
+    var tex = shown.filter(function (o) { return o.type === "widget" && [o].concat(list(o.items)).some(function (it) { var t = obj(obj(it).style).texture; return t && t !== "none"; }); }).length;
+    if (tex) out.push(["Textures (" + tex + ")", tex, "texture"]);
     var strong = Object.keys(E).filter(function (k) { return obj(E[k]).shadow === "strong"; }).length + shown.filter(function (o) { return o.shadow === "strong"; }).length;
     if (strong) out.push(["Strong shadows (" + strong + ")", strong, "strong"]);
     var turned = shown.filter(function (o) { return o.rotate; }).length;
@@ -1176,6 +1231,8 @@
       out.push(H + ".cd-bg #scenes .gclock.under{display:none}");
       out.push(H + ".cd-bg #scenes .gclock{clip-path:none !important}");
       out.push(H + ".cd-bg #scenes .gclock .fill{filter:brightness(1.32) saturate(1.08)}");
+      // a plain colour has no scene picture behind the digits (none is loaded): the clock is frosted white, as over a video
+      if (col) out.push(H + " #scenes .gclock .fill{background-image:none !important;color:rgba(255, 255, 255, 0.8) !important;filter:none !important}");
     }
 
     // the words of v1 designs (design.texts); newer designs use objects of type "text"
@@ -1425,18 +1482,18 @@
       icon: svg ? svg.cloneNode(true) : null   // the home's own icon, copied as a node
     };
     if (place) place.remove(); if (words) words.remove(); if (svg) svg.remove();
-    bits.temp = c.textContent.trim();
+    bits.temp = dg(c.textContent.trim());
     return bits;
   }
   function timeText(o) {
     var d = new Date(), hh = d.getHours(), m = d.getMinutes(), mm = (m < 10 ? "0" : "") + m;
     var c24 = o.format === "24h" ? true : o.format === "12h" ? false : (hooks.clock24 ? hooks.clock24() : false);
-    return c24 ? (hh < 10 ? "0" : "") + hh + ":" + mm : (hh % 12 || 12) + ":" + mm;
+    return dg(c24 ? (hh < 10 ? "0" : "") + hh + ":" + mm : (hh % 12 || 12) + ":" + mm);
   }
   function dateText(o) {
     var loc = window.I18N ? window.I18N.locale() : "en-AU";
     var s = new Date().toLocaleDateString(loc, DATE_FORMATS[o.date_format] || { weekday: "long", day: "numeric", month: "long" }).replace(/,/g, "");
-    return s.charAt(0).toUpperCase() + s.slice(1);
+    return dg(s.charAt(0).toUpperCase() + s.slice(1));
   }
 
   // a widget with a box (w and h, from the designer's grid) is drawn exactly that size
@@ -1662,7 +1719,8 @@
   }
   function pollRooms(objs) {
     var want = objs.some(function (o) { o = obj(o); return (o.type === "smart" && o.kind === "aircon") || (o.type === "group" && list(o.controls).some(function (c) { return obj(c).kind === "aircon"; })) ||
-      (o.type === "widget" && [o].concat(list(o.items)).some(function (it) { return obj(it).kind === "aircon"; })); });
+      // a pool widget whose heater is a thermostat reads the rooms too (lane C)
+      (o.type === "widget" && [o].concat(list(o.items)).some(function (it) { it = obj(it); return it.kind === "aircon" || (it.kind === "pool" && /^climate\./.test(String(obj(it.opts).heater || ""))); })); });
     if (!want || !window.smartHome || !window.smartHome.climate || !window.smartHome.available()) return;
     if (Date.now() - LIVE.asked < 60000) return;
     LIVE.asked = Date.now();
@@ -2031,7 +2089,7 @@
       memory: Number(nav.deviceMemory) || 0, screenPx: ((window.screen && window.screen.width) || innerWidth) * (window.devicePixelRatio || 1),
       slow: !DESIGNER && window.CouchVideo.slowMarked(), stillChosen: !DESIGNER && store(STILL_KEY) === "1" };
   }
-  // Home settings, Designs: why the video shows only its still picture, or, on a 1 GB TV, that it plays
+  // Settings, More, Designs: why the video shows only its still picture, or, on a 1 GB TV, that it plays
   // the smaller copy and how to get the still picture instead ("" otherwise)
   function videoNote() {
     var vs = VP ? VP.state() : null;
@@ -2196,7 +2254,7 @@
     clear();
     var t = document.createElement("div");
     t.className = "cd-escaped";
-    t.textContent = "Design switched off. This is the normal home. Turn it back on in Home settings, Designs.";
+    t.textContent = "Design switched off. This is the normal home. Turn it back on in Settings, More, Designs.";
     t.setAttribute("style", "position:fixed;left:50%;top:2rem;transform:translateX(-50%);z-index:60;padding:0.875rem 1.5rem;border-radius:2rem;background:rgba(16,16,20,0.9);color:#fff;font-size:1.4375rem;font-weight:600");
     document.body.appendChild(t);
     setTimeout(function () { t.remove(); }, 6000);
@@ -2307,7 +2365,7 @@
     var ink = function (e, def) { return "color:" + (colour(obj(e).colour) || def) + ";"; };
     if (!hid("clock")) {
       var ce = obj(E.clock), cm = ce.at === "scene" ? { x: 0, y: 0, s: 1, r: 0 } : place(ce), hh = now.getHours();
-      var time = (ce.format === "24h" ? ("0" + hh).slice(-2) : String(hh % 12 || 12)) + ":" + ("0" + now.getMinutes()).slice(-2);
+      var time = dg((ce.format === "24h" ? ("0" + hh).slice(-2) : String(hh % 12 || 12)) + ":" + ("0" + now.getMinutes()).slice(-2));
       var cw = parseInt(ce.weight, 10);
       box("left:0;right:0;top:" + (184 + cm.y) + "px;text-align:center;white-space:nowrap;font-size:" + Math.round(400 * cm.s) + "px;line-height:0.86;letter-spacing:-0.045em;" +
         "font-weight:" + (cw >= 100 && cw <= 900 ? cw : 200) + ";" + font(ce) + ink(ce, "rgba(255,255,255,0.9)") + "text-shadow:0 0.5rem 2.5rem rgba(0,0,0,0.3);transform:translateX(" + cm.x + "px)", time);
@@ -2316,7 +2374,7 @@
       // in the TV's language and the design's date format, as the home writes it (app.js clock)
       var de = obj(E.date), loc = window.I18N && window.I18N.locale ? window.I18N.locale() : "en-AU";
       var day = now.toLocaleDateString(loc, DATE_FORMATS[de.format] || { weekday: "long", day: "numeric", month: "long" }).replace(/,/g, "");
-      day = day.charAt(0).toUpperCase() + day.slice(1);
+      day = dg(day.charAt(0).toUpperCase() + day.slice(1));
       box("left:0;right:0;top:96px;text-align:center;white-space:nowrap;font-size:36px;font-weight:600;" + font(de) + ink(de, "#fff") + at(place(de), "50% 0") + "text-shadow:0 0.125rem 1rem rgba(0,0,0,0.35)", day);
     }
     if (!hid("keep_watching")) {
@@ -2489,6 +2547,16 @@
   var NAV = (function () {
     var cur = null, last = null, sheet = null, okDown = false, okHeld = false, okT = null, okSoon = null, okStart = 0, okLast = 0, okSwallow = false, tipShown = false, tracing = false;
     function rectOf(el) { var r = el.getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom, w: r.width, h: r.height }; }
+    // the focus lift on a widget (f: 1 is none). A widget drawn small and scaled up to fill its box (widgets.js
+    // GROW, data-zoom, origin top left) keeps its scale and lifts about its middle.
+    function cwLift(n, f) {
+      var z = +n.getAttribute("data-zoom") || 1;
+      if (z === 1) { if (f === 1) n.style.removeProperty("transform"); else n.style.transform = "scale(" + f + ")"; return; }
+      var w = n.offsetWidth * z, h = n.offsetHeight * z;
+      // the focus ring the same width as on any other widget (it is scaled with the widget)
+      n.style.outlineWidth = f === 1 ? "" : (6 / z).toFixed(2) + "px"; n.style.outlineOffset = f === 1 ? "" : (6 / z).toFixed(2) + "px";
+      n.style.transform = (f === 1 ? "" : "translate(" + Math.round(-(f - 1) * w / 2) + "px," + Math.round(-(f - 1) * h / 2) + "px) ") + "scale(" + Math.round(z * f * 1000) / 1000 + ")";
+    }
     // a setting the TV or the phone offers now (pre: true), as Home settings lists them
     function tvSetting(s) { return s && s.pre === true && (!Array.isArray(s.where) || s.where.indexOf("tv") >= 0 || s.where.indexOf("phone") >= 0); }
     function hasTvSettings(kind) { var Caps = window.CouchWidgetCaps; return !!(kind && Caps && Caps.settings && Caps.settings(kind).some(tvSetting)); }
@@ -2561,7 +2629,7 @@
     }
     function shown() { return ON && ROOT.classList.contains("cd-wmode") && !(DESIGNER && ROOT.classList.contains("cd-edit")); }
     function paint() {
-      [].forEach.call(document.querySelectorAll(".cw-focus, .cw-ifocus, .cw-hasfocus"), function (n) { n.classList.remove("cw-focus", "cw-ifocus", "cw-hasfocus"); if (n.classList.contains("cw")) n.style.removeProperty("transform"); });
+      [].forEach.call(document.querySelectorAll(".cw-focus, .cw-ifocus, .cw-hasfocus"), function (n) { n.classList.remove("cw-focus", "cw-ifocus", "cw-hasfocus"); if (n.classList.contains("cw")) cwLift(n, 1); });
       // a sheet open: its own focus stays (a redraw behind it, new data or a save, cleared it)
       if (sheet) { paintSheet(); return; }
       if (!cur || !shown()) return;
@@ -2569,7 +2637,7 @@
       if (!s) { cur = null; return; }
       s.wrap.classList.add("cw-hasfocus");
       if (cur.i >= 0 && s.inner[cur.i]) s.inner[cur.i].classList.add("cw-ifocus");
-      else { s.el.classList.add("cw-focus"); s.el.style.transform = "scale(" + Math.min(1.06, 1 + 40 / Math.max(160, s.box.w)) + ")"; }
+      else { s.el.classList.add("cw-focus"); cwLift(s.el, Math.min(1.06, 1 + 40 / Math.max(160, s.box.w))); }
     }
     // one press, worked out from boxes only: S = [{ id, box, inner: [box] }], cur = { id, i }, last = the
     // press before ({ dir, from, to }). Returns { cur, last, moved }. Pure, so it is tested without a page.
@@ -2668,6 +2736,9 @@
       return { designer: DESIGNER,
         act: function (what, arg) { if (DESIGNER) { try { window.parent.postMessage({ type: "couchtv:open", name: String(arg || what) }, location.origin); } catch (x) {} return; } if (hooks.act) hooks.act(what, arg); },
         ha: hooks.ha && !DESIGNER ? function (a, e, v) { return hooks.ha(a, e, v); } : null,
+        // the Speakers layer's AirPlay group and the Pool layer's Connect 10 switches (lane C, app.js hooks)
+        airplay: hooks.airplay && !DESIGNER ? function (a, b) { return hooks.airplay(a, b); } : null,
+        pool: hooks.pool && !DESIGNER ? function (k, d, v) { return hooks.pool(k, d, v); } : null,
         // Hold OK on an app inside a folder's full screen layer: the same menu as on the widget, for that app
         hold: DESIGNER ? null : function (slot) { FORCE_SLOT = slot; holdMenu(); FORCE_SLOT = null; },
         // a widget's setup layer: the phone page's code at its step, and "No phone? Set it up here"
@@ -3265,6 +3336,8 @@
     wopts: function () { return JSON.parse(JSON.stringify(WOPT)); },
     wstyle: function () { return JSON.parse(JSON.stringify(WSTYLE)); },
     wpanel: function (o) { return wpanel(obj(o)); },
+    // an older design's box, tidied as sanitize does (Phase 3 item 15); a copy, the style given is not changed
+    tidyBox: function (kind, st) { return tidyBox(kind, JSON.parse(JSON.stringify(obj(st)))); },
     colour: function (c) { return colour(c); },
     imgOk: function (u) { return imgOk(u); },
     dataChanged: function (what, key) { key = JSON.stringify(key === undefined ? DATA_V + 1 : key); if (DATA_KEYS[what] === key) return; DATA_KEYS[what] = key; DATA_V++; if (D && ON) objects(D); },
@@ -3369,13 +3442,13 @@
     cost: function (design, raw) { return cost(raw ? obj(design) : sanitize(design)); },
     // Home settings, Look: the row that turns designs back on after Back switched them off
     off: function () { return offNow(); },
-    // Home settings, Designs (app.js designerRows): the design is held back on this TV, switched off with
+    // Settings, More, Designs (app.js designerRows): the design is held back on this TV, switched off with
     // Back held or answered Keep my home; resume() brings it back (the same as Your design On did)
     held: function () { return offNow() || !!(PENDING && store("couchtv.design.no") === hashOf(PENDING)); },
     resume: function () { setOff(false); if (PENDING && store("couchtv.design.no") === hashOf(PENDING)) { store("couchtv.design.ok", hashOf(PENDING)); store("couchtv.design.no", null); } },
     // an honest line when the design's video shows only its still picture, and why ("" when it plays)
     videoNote: videoNote,
-    // Home settings, Designs, Show the still picture instead: kept on this TV (on: true or false), and
+    // Settings, More, Designs, Show the still picture instead: kept on this TV (on: true or false), and
     // whether the design has a video background at all
     videoStill: function (on) { if (on === undefined) return store(STILL_KEY) === "1"; store(STILL_KEY, on ? "1" : null); if (VP) VP.update(); return !!on; },
     hasVideo: function () { return !!(VP && VP.state().ref); },
@@ -3398,7 +3471,7 @@
       var opt = DATE_FORMATS[obj(obj(D && D.elements).date).format];
       if (!opt) return def;
       var s = d.toLocaleDateString(loc, opt).replace(/,/g, "");
-      return s.charAt(0).toUpperCase() + s.slice(1);
+      return dg(s.charAt(0).toUpperCase() + s.slice(1));
     },
     // the glass digits show the photo exactly behind them: worked out from where they really are
     fill: function (c, f, s, liquid) {

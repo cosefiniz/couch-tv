@@ -41,7 +41,7 @@ def find_host():
     if env:
         return env if os.path.exists(env) else None
     tools = os.path.abspath(os.path.join(HERE, "..", "..", ".."))   # .../tools when this is tools/couch-tv/<tree>/setup-app/tests
-    for d in ("td-work/link-site", "tv-designer"):
+    for d in ("tv-designer", "td-work/link-site"):
         for up in (tools, os.path.abspath(os.path.join(tools, ".."))):
             p = os.path.join(up, d, HOST_NAME)
             if os.path.exists(p):
@@ -202,7 +202,7 @@ class LinkEndToEnd:
     def test_a_code_is_never_used_before_yes(self):
         start = self.page_start()
         ask = self.api("/api/handoff", {"code": studio.parse_url(start["open"])})["ask"]
-        self.assertEqual(ask["account"]["email"], "s***@example.test")
+        self.assertEqual(ask["account"]["email"], "sam@example.com")
         self.assertIsNone(server.S.link.token)
         self.assertIsNone(self.api("/api/account")["account"])
         self.connected_tv()
@@ -215,28 +215,51 @@ class LinkEndToEnd:
         self.refused("no_offer", "/api/link-yes", {"id": ask["id"]})
         again = self.api("/api/handoff", {"code": start["short"]})["ask"]
         self.refused("no_offer", "/api/link-yes", {"id": "guess"})
-        self.assertEqual(self.api("/api/link-yes", {"id": again["id"]})["account"]["email"], "s***@example.test")
+        self.assertEqual(self.api("/api/link-yes", {"id": again["id"]})["account"]["email"], "sam@example.com")
 
     def test_a_signed_in_setup_never_swaps_accounts_by_itself(self):
         self.sign_in()
         self.api("/api/handoff-in", {"code": self.page_start("2")["handoff"]})       # somebody else's link
         ask = self.api("/api/handoff")["ask"]
-        self.assertEqual((ask["account"]["email"], ask["instead_of"]["email"]), ("r***@example.test", "s***@example.test"))
-        self.assertEqual(self.api("/api/account")["account"]["email"], "s***@example.test")
+        self.assertEqual((ask["account"]["email"], ask["instead_of"]["email"]), ("ruby@example.com", "sam@example.com"))
+        self.assertEqual(self.api("/api/account")["account"]["email"], "sam@example.com")
         self.api("/api/link-no")
-        self.assertEqual(self.api("/api/account")["account"]["email"], "s***@example.test")
+        self.assertEqual(self.api("/api/account")["account"]["email"], "sam@example.com")
         self.sign_in("2")                                                             # and with a Yes it does
-        self.assertEqual(self.api("/api/account")["account"]["email"], "r***@example.test")
+        self.assertEqual(self.api("/api/account")["account"]["email"], "ruby@example.com")
         self.assertEqual(self.mine()["setups"], 0)                                    # the one before ended at the account too
 
     def test_the_websites_allow_asks_too(self):
         d = self.api("/api/device/start")
         self.assertEqual(self.web("POST", "/v1/setup/allow", {"user_code": d["user_code"]}, "2")[0], 200)
         ask = self.api("/api/device/poll")["ask"]
-        self.assertEqual(ask["account"]["email"], "r***@example.test")
+        self.assertEqual(ask["account"]["email"], "ruby@example.com")
         self.assertIsNone(self.api("/api/account")["account"])
         self.api("/api/link-no")
         self.assertEqual(self.mine("2")["setups"], 0)
+
+    def test_link_this_tv_from_setup_needs_only_the_websites_yes(self):
+        """"Link this TV" (no codes): the address Setup opens carries the code, the website's Yes is Allow, and the
+        poll then signs Setup in with no "Link as X?" question."""
+        d = self.api("/api/device/start", {"silent": True, "tv_name": "TCL lounge TV"})
+        self.assertRegex(d["open"], r"^https?://[^?]+/link-setup\?c=[A-Z0-9]{8}&n=TCL%20lounge%20TV$")
+        code = re.search(r"c=([A-Z0-9]{8})", d["open"]).group(1)
+        self.assertEqual(code, d["user_code"].replace("-", ""))
+        self.assertEqual(self.web("POST", "/v1/setup/allow", {"user_code": code[:4] + "-" + code[4:]}, "2")[0], 200)
+        got = self.api("/api/device/poll")
+        self.assertNotIn("ask", got)
+        self.assertEqual(got["account"]["email"], "ruby@example.com")
+        self.assertEqual(self.api("/api/account")["account"]["email"], "ruby@example.com")
+        self.assertIsNone(self.api("/api/account")["ask"])
+
+    def test_no_on_the_website_ends_the_request_and_setup_hears_it(self):
+        d = self.api("/api/device/start", {"silent": True, "tv_name": "TCL lounge TV"})
+        code = d["user_code"]
+        self.assertEqual(self.web("POST", "/v1/setup/deny", {"user_code": code}, "2")[0], 200)
+        self.assertEqual(self.web("POST", "/v1/setup/deny", {"user_code": "ZZZZ-ZZZZ"}, "2")[0], 200, "a code that is not there says the same")
+        self.assertEqual(self.web("POST", "/v1/setup/allow", {"user_code": code}, "2")[0], 404, "it can no longer be allowed")
+        self.refused("expired", "/api/device/poll", {})
+        self.assertIsNone(self.api("/api/account")["account"])
 
     # ---- 3: linked means linked ----
     def test_an_old_couch_tv_is_told_before_anything_is_sent(self):
@@ -342,6 +365,12 @@ class LinkEndToEnd:
         acct = studio.clean_account({"name": "Sam (s***@example.test)\u202e?", "email": "x***@evil.test"})
         self.assertEqual(acct, {"name": "Sam s example.test", "email": "x***@evil.test", "design": None})
 
+    def test_the_whole_email_is_shown_and_tricks_are_not(self):
+        """28 Nov 2026: "Link as" shows the full address, not s***@."""
+        self.assertEqual(studio.clean_account({"email": "sam.smith+tv@example.com"})["email"], "sam.smith+tv@example.com")
+        for bad in ("sam‮@example.test", "sam <x>@example.test", "two@@example.test", "sam@exa mple.test"):
+            self.assertIsNone(studio.clean_account({"email": bad})["email"], bad)
+
     # ---- 5 and 10: ways on, and signing out ----
     def test_a_sign_in_that_ran_out_signs_setup_out_and_a_new_code_works(self):
         self.sign_in()
@@ -428,7 +457,8 @@ class LinkEndToEnd:
             self.api("/api/name-tv", {"ip": ip, "room": room})
             self.run_job("/api/link-tv")
         self.connected_tv(a, "192.0.2.11")
-        self.assertIsNone(server._known()["192.0.2.11"]["room"])
+        # the TV is known by itself, not its address: a brings its own name, never b's (lane G, 28 Nov 2026)
+        self.assertEqual(server._known()["192.0.2.11"]["room"], "Lounge TV")
         self.run_job("/api/link-tv")
         self.connected_tv(b, "192.0.2.10")
         self.run_job("/api/link-tv")
@@ -482,6 +512,100 @@ class AgainstTheRealRoutes(LinkEndToEnd, unittest.TestCase):
         except OSError:
             raise unittest.SkipTest("node is not installed")
         cls.port = json.loads(cls.proc.stdout.readline())["port"]
+
+    # ---- link trust (Opus check B2, 27 Nov 2026): who gets the home pack with no tick ----
+    OTHER = {"x-test-who": "198.51.100.7"}      # the website seen from another network than the Setup that asked
+
+    def allow(self, code, one_tap, headers=None, who="1"):
+        return self.http("POST", "/v1/setup/allow", {"user_code": code, "one_tap": True} if one_tap else {"user_code": code},
+                         {"Cookie": "tvm_s=" + who, "Origin": "http://127.0.0.1:5480", **(headers or {})})
+
+    def link_by_device(self, one_tap, headers=None):
+        """Setup's Link this TV: the website says Yes (one tap, or by typing the code), Setup signs in and links a TV.
+        Returns the Allow answer and the TV's id."""
+        d = self.api("/api/device/start", {"silent": True, "tv_name": "TCL lounge TV"})
+        code, ans = self.allow(d["user_code"], one_tap, headers)
+        if code == 200:
+            self.assertEqual(self.api("/api/device/poll")["account"]["email"], "sam@example.com")
+            self.connected_tv()
+            self.assertTrue(self.run_job("/api/link-tv")["account"]["linked"])
+        return code, ans, server.S.link.tv and server.S.link.tv.get("tv_id")
+
+    def tv_row(self, tv_id):
+        return [r for r in self.http("GET", "/test/db?t=tvd_tvs")[1] if r["id"] == tv_id][0]
+
+    def send(self, tv_id, **kw):
+        code, j = self.http("POST", "/test/send", {"tv_id": tv_id, **kw})
+        self.assertEqual(code, 200, j)
+        return j
+
+    def test_same_network_one_tap_is_trusted_and_its_inbox_send_carries_the_pack(self):
+        code, ans, tv = self.link_by_device(True)
+        self.assertEqual((code, ans["trusted"]), (200, True))
+        self.assertTrue(self.tv_row(tv)["link_trusted"])
+        self.assertTrue(self.api("/api/account")["account"]["trusted"], "Setup knows, so its words are true")
+        self.assertEqual(server.S.link.tv["home"]["people"][0]["name"], "Sam", "a trusted link gets the home pack at set up")
+        j = self.send(tv)
+        self.assertEqual((j["queued"], j["home"], j["pack"]), (True, "sent", True), "no tick needed for a trusted link")
+        self.assertFalse(j["token_in_answer"], "no long token for a QR")
+        self.assertIsNone(self.http("POST", "/test/take", {"send_id": j["send_id"], "kind": "short"})[1]["pack"], "a short code never gets it")
+        got = self.http("POST", "/test/take", {"send_id": j["send_id"], "kind": "token"})[1]["pack"]
+        self.assertEqual(got["people"][0]["name"], "Sam")
+
+    def test_a_trusted_link_still_obeys_the_opt_out(self):
+        _, _, tv = self.link_by_device(True)
+        j = self.send(tv, home=False)
+        self.assertEqual((j["home"], j["pack"]), (None, False), "the no dialog All my TVs send never ships the pack")
+
+    def test_one_tap_from_another_network_is_refused_and_nothing_is_approved(self):
+        d = self.api("/api/device/start", {"silent": True})
+        code, ans = self.allow(d["user_code"], True, self.OTHER)
+        self.assertEqual((code, ans["error"]), (409, "other_network"))
+        # still pending: Setup is not signed in, and the code is still there to be typed
+        self.assertEqual(self.api("/api/device/poll").get("pending"), True)
+        self.assertIsNone(self.api("/api/account")["account"])
+
+    def test_typed_code_from_another_network_works_but_is_not_trusted(self):
+        code, ans, tv = self.link_by_device(False, self.OTHER)
+        self.assertEqual((code, ans["trusted"]), (200, False))
+        self.assertFalse(self.tv_row(tv)["link_trusted"])
+        self.assertFalse(self.api("/api/account")["account"]["trusted"])
+        self.assertIsNone(server.S.link.tv["home"], "a typed link gets no names, kids flags or town at set up")
+        j = self.send(tv)
+        self.assertEqual((j["queued"], j["home"], j["pack"]), (True, None, False), "an untrusted link needs the tick")
+        self.assertFalse(j["token_in_answer"])
+        j = self.send(tv, home=True)
+        self.assertEqual((j["home"], j["pack"]), ("sent", True), "with the tick it goes")
+
+    def test_an_unknown_address_never_counts_as_the_same_network(self):
+        unknown = {"x-test-unknown": "1"}
+        code, d = self.http("POST", "/v1/setup/device", {}, unknown)
+        self.assertEqual(code, 201, d)
+        code, ans = self.allow(d["user_code"], True, unknown)
+        self.assertEqual((code, ans["error"]), (409, "other_network"), "two unknown addresses are not the same")
+        code, ans = self.allow(d["user_code"], True)            # and a known address is not the unknown one either
+        self.assertEqual(code, 409)
+
+    def test_a_typed_code_on_the_same_network_is_not_trusted_either(self):
+        code, ans, tv = self.link_by_device(False)
+        self.assertEqual((code, ans["trusted"]), (200, False))
+        self.assertEqual(self.send(tv)["pack"], False)
+
+    def test_the_website_buttons_own_link_is_trusted(self):
+        long = re.search(r"handoff=([A-Za-z0-9_-]+)", self.page_start()["open"]).group(1)
+        ask = self.api("/api/handoff", {"code": long})["ask"]
+        self.api("/api/link-yes", {"id": ask["id"]})
+        self.connected_tv()
+        self.assertTrue(self.run_job("/api/link-tv")["account"]["linked"])
+        tv = server.S.link.tv["tv_id"]
+        self.assertTrue(self.tv_row(tv)["link_trusted"])
+        self.assertTrue(self.api("/api/account")["account"]["trusted"])
+        self.assertEqual(self.send(tv)["pack"], True)
+
+    def test_mine_says_which_linked_tv_is_trusted(self):
+        _, _, tv = self.link_by_device(True)
+        row = [t for t in self.mine()["tvs"] if t["id"] == tv][0]
+        self.assertEqual((row["linked"], row["trusted"]), (True, True))
 
     @classmethod
     def tearDownClass(cls):

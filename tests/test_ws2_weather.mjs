@@ -533,7 +533,7 @@ async function tvPage(d, q, keep) {
   await p.waitForTimeout(1200);
   return p;
 }
-const secs = (p) => p.evaluate(() => [...document.querySelectorAll("#set-secs .ssec")].map((e) => e.textContent.trim()));
+const secs = (p) => p.evaluate(() => { window.tv.settingsMore(); return [...document.querySelectorAll("#set-secs .ssec")].map((e) => e.textContent.trim()); });
 const rowsText = (p) => p.evaluate(() => [...document.querySelectorAll("#set-rows .srow")].map((e) => e.textContent.trim()));
 async function openSettings(p) { await p.evaluate(() => window.tv.settingsKey()); await p.waitForTimeout(250); await press(p, "Enter", 500); }
 // Back closes Home settings; five Backs within 4 s switch a design off (design.js), so wait that out
@@ -558,7 +558,7 @@ const labelsOf = (kind) => CAPS.settings(kind).filter((s) => s.pre && s.where.so
 const tv = await tvPage(design);
 TV = tv;
 {
-  // Home settings, Designs: Widgets on this home lists each of the nine with its own settings
+  // Settings, More, Designs: Widgets on this home lists each of the nine with its own settings
   await openSettings(tv);
   await goSec(tv, "Designs");
   const rows = (await rowsText(tv)).join(" | ");

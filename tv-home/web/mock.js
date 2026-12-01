@@ -81,7 +81,7 @@
   var arg = function (name) { var m = q.match(new RegExp("[?&]" + name + "=([^&]*)")); if (!m) return null; try { return decodeURIComponent(m[1].replace(/\+/g, " ")); } catch (e) { return null; } };
   // the Home settings keys the bridge keeps (bridge/server.py clean_settings); keep the two lists alike
   var BRIDGE_KEYS = ["lang", "place", "wx_show", "wx_unit", "wx_every", "look", "idle_photo_seconds", "keep_photo", "keep_photo_pick", "glass", "glass_icons",
-    "moving_tiles", "dock", "lighter", "glass_amount", "clock_style", "now_playing", "keep_watching", "keep_watching_style", "spotify", "ambient_music", "sun_sync", "ambient_weather",
+    "moving_tiles", "dock", "lighter", "glass_amount", "clock_style", "digits", "now_playing", "keep_watching", "keep_watching_style", "spotify", "ambient_music", "sun_sync", "ambient_weather",
     "ambient_sun_grade", "nav_sound", "start_focus", "glass_focus", "video", "video_url", "scene_order", "scenes_off", "scene_seconds", "clock", "photos",
     "hidden_apps", "quick", "soundscape", "smart_idle", "input_tile", "shelf_follows_app", "widgets", "widgets_design", "widgets_base", "show_clock", "hi_res", "icon_set"];
   if (arg("reset")) {
@@ -156,6 +156,7 @@
   if (arg("gfocus")) cfg.home.glass_focus = arg("gfocus");   // glass: the focused app stays glass (#32)
   if (arg("amount")) cfg.home.glass_amount = parseInt(arg("amount"), 10);
   if (arg("clockstyle")) cfg.home.clock_style = arg("clockstyle");
+  if (arg("digits")) cfg.home.digits = arg("digits");
   if (arg("wxfx")) cfg.home.ambient_weather = arg("wxfx") !== "off";
   if (arg("sungrade")) cfg.home.ambient_sun_grade = arg("sungrade") !== "off";
   if (arg("unit")) cfg.home.wx_unit = arg("unit");   // home.wx_unit: c or f (#56)
@@ -410,7 +411,13 @@
   // ?hasetup=1: a launcher with nothing set up yet, for Home settings, Smart home (HomeAssistant.kt
   // setupCheck, setupSave, setupForget). The token "test-token-for-the-preview-only" is the right one.
   if (arg("hasetup")) {
-    var kept = null, sreply = function (id, r) { setTimeout(function () { if (window.smartHome) window.smartHome.setupReply(id, r); }, 120); };
+    var kept = null, fromAcct = false, haStats = { saves: 0, forgotten: 0 };
+    // the pretend launcher keeps its state in page storage, so a restart of the page keeps it (tests: ?haown=1 starts with a set up made by hand)
+    try { var hs = JSON.parse(localStorage.getItem("mock:ha.state") || "null"); if (hs) { kept = hs.kept; fromAcct = !!hs.fromAcct; haStats = hs.stats || haStats; } } catch (e) {}
+    if (arg("haown") && !kept) { kept = { scenes: [{ entity: "scene.movie_night", name: "Movie night" }] }; fromAcct = false; }
+    var persist = function () { try { localStorage.setItem("mock:ha.state", JSON.stringify({ kept: kept, fromAcct: fromAcct, stats: haStats })); } catch (e) {} window.MOCK_HA_STATS = haStats; };
+    persist();
+    var sreply = function (id, r) { setTimeout(function () { if (window.smartHome) window.smartHome.setupReply(id, r); }, 120); };
     var ENTS = [{ entity: "climate.lounge", name: "Lounge aircon" }, { entity: "scene.movie_night", name: "Movie night" },
       { entity: "light.lounge", name: "Lounge lamp" }, { entity: "cover.blinds", name: "Blinds" }, { entity: "camera.front", name: "Front door" },
       { entity: "sensor.pool", name: "Pool", unit: "°C", cls: "temperature" }, { entity: "sensor.solar_today", name: "Solar today", unit: "kWh", cls: "energy" },
@@ -422,15 +429,25 @@
         return JSON.stringify({ climate: nm(kept.climate), scenes: nm(kept.scenes), controls: nm(kept.controls), cameras: nm(kept.cameras), sensors: nm(kept.sensors), speakers: nm(kept.speakers), energy: !!kept.energy, doorbell: !!kept.doorbell });
       },
       request: function (id) { setTimeout(function () { if (window.smartHome) window.smartHome.reply(id, { ok: false, error: "failed" }); }, 100); },
-      setupStatus: function () { return JSON.stringify(kept ? { set: true, host: "homeassistant.local", made_on_tv: true } : { set: false }); },
+      setupStatus: function () { return JSON.stringify(kept ? { set: true, host: "homeassistant.local", made_on_tv: !fromAcct, from_account: fromAcct } : { set: false }); },
       setupCheck: function (id, url, token) {
         if (!/^https?:\/\/[a-z0-9.-]+(:\d+)?\/?$/i.test(url)) return sreply(id, { ok: false, error: "address" });
         if (token !== "test-token-for-the-preview-only" && !(token === "" && kept)) return sreply(id, { ok: false, error: "token" });
         sreply(id, { ok: true, entities: ENTS });
       },
-      setupSave: function (id, picks) { kept = JSON.parse(picks); window.MOCK_HA_SAVED = kept; sreply(id, { ok: true }); },
-      setupForget: function (id) { kept = null; sreply(id, { ok: true }); }
+      setupSave: function (id, picks) { kept = JSON.parse(picks); fromAcct = false; window.MOCK_HA_SAVED = kept; persist(); sreply(id, { ok: true }); },
+      setupForget: function (id) { kept = null; fromAcct = false; persist(); sreply(id, { ok: true }); },
+      // the account's own (HaPage.kt setupSaveFromAccount): only when nothing is set up or it came from the account; the ticks kept stay
+      setupSaveFromAccount: function (id, picks) {
+        if (kept && !fromAcct) return sreply(id, { ok: false, error: "own" });
+        var add = JSON.parse(picks), old = kept || {};
+        Object.keys(add).forEach(function (g) { var have = (old[g] || []).map(function (x) { return x.entity; }); old[g] = (old[g] || []).concat((add[g] || []).filter(function (x) { return have.indexOf(x.entity) < 0; })); });
+        kept = old; fromAcct = true; window.MOCK_HA_SAVED = kept; haStats.saves++; persist(); sreply(id, { ok: true });
+      },
+      setupForgetFromAccount: function (id) { if (kept && fromAcct) { kept = null; fromAcct = false; haStats.forgotten++; persist(); return sreply(id, { ok: true }); } sreply(id, { ok: false }); }
     };
+    // test helper: a set up made on this TV itself (by hand), with these ticks
+    window.MOCK_HA_OWN = function (ticks) { kept = ticks || {}; fromAcct = false; };
     // ?hasetup=phone: the launcher with its phone set up (HaPage.kt phone(), HaPhone.kt): the QR address,
     // and MOCK_HA_PHONE_SIGN_IN() plays a phone that signed in and saved the lamp
     if (arg("hasetup") === "phone") {
@@ -555,8 +572,31 @@
           var daily = [0, 1, 2, 3, 4, 5, 6].map(function (i) { var d = new Date(nw.getTime() + i * 86400000); return { date: iso(d), code: [c0, 95, 61, 2, 0, 0, 3][i], hi: t0 + [3, 1, -2, 0, 2, 4, 2][i], lo: t0 - [7, 6, 7, 8, 9, 7, 6][i], sunrise: iso(d) + "T04:41", sunset: iso(d) + "T18:22", uv: 11 }; });
           return resolve({ ok: true, temp: t0, code: c0, text: "", is_day: true, hourly: hourly, daily: daily, hi: daily[0].hi, lo: daily[0].lo, uv: 11, rain15: [0, 0, 0.1, 0.4, 1.2, 2.8, 3, 1, 0.4, 0, 0, 0] });
         }
-        // Up next (?queue=1: three made up songs; ?queue=empty: connected, nothing queued; none: Spotify not connected)
-        if (path.indexOf("/api/music/queue") === 0) return resolve({ ok: true, configured: !!arg("queue"), queue: arg("queue") === "empty" ? [] : arg("queue") ? SONGS.map(function (x) { return { title: x[0], artist: x[1], art: null }; }) : null });
+        // the pool through the home computer (?pool=1: a pretend Connect 10; none: no approval code on this computer)
+        if (path.indexOf("/api/pool") === 0) {
+          if (!arg("pool")) return resolve({ ok: true, pool: { ok: false, error: "computer_key" } });
+          var PL = window.__mockPool || (window.__mockPool = { ok: true, unit: "c", temp: 28, pump: { n: 1, name: "Filter Pump", mode: 1 }, heater: { n: 1, mode: 0, set: 29 }, light: { n: 1, name: "Pool lights", mode: 2, colour: "Blue" } });
+          var pa = body && body.action;
+          if (pa && pa.kind === "heater") PL.heater.mode = pa.value === 1 ? 1 : 0;
+          if (pa && pa.kind === "light") PL.light.mode = pa.value | 0;
+          if (pa && pa.kind === "pump") PL.pump.mode = (PL.pump.mode + 1) % 3;
+          return resolve({ ok: true, pool: JSON.parse(JSON.stringify(PL)) });
+        }
+        // AirPlay speakers (?airplay=1: a pretend Mac with three speakers, the same as the bridge's FAKE_AIRPLAY; none: no AirPlay here)
+        if (path.indexOf("/api/airplay") === 0) {
+          if (!arg("airplay")) return resolve({ ok: true, airplay: { available: false, reason: "off" } });
+          var AP = window.__mockAirplay || (window.__mockAirplay = { available: true, name: "Whole House", active: false, playing: false, spotify: false, selected: [], groups: [{ name: "Downstairs", speakers: ["Lounge", "Kitchen"] }],
+            speakers: [{ name: "Lounge", available: true, selected: false, volume: 40 }, { name: "Kitchen", available: true, selected: false, volume: 30 }, { name: "Deck", available: false, selected: false, volume: 55 }] });
+          var apPath = path.split("?")[0];
+          if (apPath === "/api/airplay/play") {
+            var want = (body && body.speakers) || [], got = AP.speakers.filter(function (x) { return x.available && want.indexOf(x.name) >= 0; });
+            if (!got.length) return resolve({ ok: true, result: { ok: false, error: "speakers" }, airplay: AP });
+            AP.selected = got.map(function (x) { return x.name; }); AP.active = AP.playing = true;
+            AP.speakers.forEach(function (x) { x.selected = AP.selected.indexOf(x.name) >= 0; });
+          } else if (apPath === "/api/airplay/stop") { AP.active = AP.playing = false; AP.speakers.forEach(function (x) { x.selected = false; }); }
+          else if (apPath === "/api/airplay/volume") { AP.speakers.forEach(function (x) { if (body && x.name === body.name) x.volume = Math.max(0, Math.min(100, body.value | 0)); }); }
+          return resolve({ ok: true, result: { ok: true }, airplay: JSON.parse(JSON.stringify(AP)) });
+        }
         if (path.indexOf("/api/music") === 0) return resolve({ ok: true, music: arg("music") ? mockSong() : null });
         if (path.indexOf("/api/custom-cards") === 0) return resolve({ ok: true, cards: arg("cards") ? [
           { title: "Solar today", subtitle: "Roof panels", value: "18.4 kWh", app: "com.google.android.youtube.tv" },

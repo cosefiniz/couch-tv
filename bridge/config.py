@@ -487,6 +487,8 @@ def _home(h):
         out["glass_amount"] = h["glass_amount"]
     if h.get("clock_style") in ("frosted", "liquid"):
         out["clock_style"] = h["clock_style"]
+    if h.get("digits") in ("latin", "arab"):
+        out["digits"] = h["digits"]
     # temperature unit for the weather: c or f (#56). Home settings on the TV win over it.
     if h.get("wx_unit") in ("c", "f"):
         out["wx_unit"] = h["wx_unit"]
@@ -540,6 +542,11 @@ def _home(h):
         out["ambient_weather"] = h["ambient_weather"]
     if isinstance(h.get("ambient_sun_grade"), bool):
         out["ambient_sun_grade"] = h["ambient_sun_grade"]
+    # Shabbat times (Home settings, Weather): this week's candle lighting and havdalah from Hebcal
+    if isinstance(h.get("shabbat"), bool):
+        out["shabbat"] = h["shabbat"]
+    if isinstance(h.get("shabbat_look"), bool):
+        out["shabbat_look"] = h["shabbat_look"]
     if h.get("nav_sound") in ("system", "soft", "off"):
         out["nav_sound"] = h["nav_sound"]
     # where the remote starts on Home: people (default, as before), keep_watching or apps (#211)

@@ -104,7 +104,7 @@
   // the way into Home settings on every home: a design's Settings button (top right), the Hold OK menu, or
   // the classic home's gear. The remote's own Settings button often opens the TV's menu instead, so say so.
   var OPEN = "Hold OK and pick Settings (or OK on the gear at the screen edge), then Home settings. The remote's Settings button opens the TV's menu.";
-  var SEND = "Tap Send to my TV, then on the TV: Home settings, Designs, Get a design, and type the code.";
+  var SEND = "Tap Send to my TV, then on the TV: Settings, More, Designs, Get a design, and type the code.";
   function inStudio(what) { return ["Open your design in Couch TV Studio on your phone.", "Tap the widget, then " + what + ".", SEND]; }
   var TOWN = [OPEN, "Go down to Location and press OK.", "Pick Search for a town or city, type your town, then press OK.", "Pick your town in the list. The weather shows within a minute."];
   // a weather widget can also have a place of its own (its Place setting, Hold OK on the widget)
@@ -122,11 +122,11 @@
     // the Couch TV home app alone reads Android's own Continue watching list (MainActivity.kt readWatchNext,
     // app.js refreshNow when there is no computer), the same for everyone; the on-TV app or a home computer
     // keeps each person's own
-    android: ["Nothing more to set up: Couch TV's home shows the shows Android keeps under Continue watching. If the TV asks, allow it once.", "For each person's own list, add the Couch TV app on this TV or a home computer that stays on.", "Start a show, then come back to the home: the show is waiting here."],
+    android: ["Nothing more to set up: Couch TV's home shows the shows Android keeps under Continue watching.", OPEN, "Make Show Keep watching On, if it is Off.", "Start a show in Netflix, YouTube or most apps, then come back to the home: the show is waiting here."],
     web: ["Keep the home computer on: it runs Couch TV for this TV.", "Start a show from Couch TV's home (Netflix, YouTube and some others).", "Come back to the home: the show is waiting here."],
     vidaa: ["Needs a home computer that stays on, running Couch TV. The website home cannot do this.", "Start a show from Couch TV's home.", "Come back to the home: the show is waiting here."]
   };
-  // smart home is set up on the TV itself (Home settings, Designs, Smart home): the launcher
+  // smart home is set up on the TV itself (Settings, More, Designs, Smart home): the launcher
   // talks to Home Assistant on a Google TV, Android TV or Fire TV; on a TV whose home a computer runs,
   // that computer does (bridge/smarthome.py)
   var SH_CONNECT = "Go down to Designs, then Smart home. Type Home Assistant's address, then paste its access key with the phone remote's Type on the TV (the steps are on the screen).";
@@ -143,7 +143,7 @@
   var PICK_HERE = " Hold OK on the widget, then Edit on the TV, to pick which show here.";
   var APPS_ORDER = [OPEN, "Go down to Apps and press OK.", "OK moves an app between the home, More apps and hidden. Hold OK on an app to move it along."];
 
-  // things typed at home: Home settings, Designs, At home (athome.js), kept on the TV only
+  // things typed at home: Settings, More, Designs, At home (athome.js), kept on the TV only
   var AT_HOME = "Go down to Designs, then pick At home.";
   var TYPE_PHONE = "Typing is quicker with the phone remote: Type on the TV puts the words in the box.";
   var TYPE_TV = "Type with the TV remote's keyboard, then press OK.";
@@ -164,32 +164,31 @@
   var TOWN_NEED = "Your town, set on the TV";
   var PHOTOS_NEED = "Your photos on the TV, or one photo put in the widget";
   var WATCH_NEED = "The Couch TV app on this TV or a home computer that stays on";
+  // Now playing with no computer: the TV lets Couch TV see its media sessions, switched on once from Couch TV Setup (lane D, 28 Nov 2026)
+  var MUSIC_NEED = "Now playing switched on from Couch TV Setup on your computer";
   var HA_NEED = "Home Assistant (a smart home app) running at home";
-  // the smart home widgets (group C): set up on the TV (Home settings, Designs, Smart home)
+  // the smart home widgets (group C): set up on the TV (Settings, More, Designs, Smart home)
   function haSteps(what) { return shSteps(what, [].slice.call(arguments, 1)); }
-  var HA_PLAT = function () { return plat("setup", "computer", "computer", { android: "Set up on the TV: Home settings, Designs, Smart home. No computer needed.", web: "The home computer talks to Home Assistant for this TV.", vidaa: "Needs a home computer: the website home cannot reach Home Assistant." }); };
-  // the Up next queue: Spotify's queue, read with the person's own Spotify sign in
-  var QUEUE_NEED = "Spotify connected on the home computer, or on the website home on a Hisense";
-  var SPOTIFY_ON = "On that computer, connect Spotify once: open the Couch TV Spotify page on it and sign in (setup guide, Spotify Now playing).";
+  var HA_PLAT = function () { return plat("setup", "computer", "computer", { android: "Set up on the TV: Settings, More, Designs, Smart home. No computer needed.", web: "The home computer talks to Home Assistant for this TV.", vidaa: "Needs a home computer: the website home cannot reach Home Assistant." }); };
 
   var C = {
     // ---------- time ----------
     clock: { name: "Digital clock", status: "works", what: "The time, with the date if you like", needs: ["Nothing: it uses the TV's own clock"],
       setup: setup("nothing", ["Nothing to set up.", EDIT_TV, "With Follow this TV, set 12 or 24 hour in Home settings, Look and scenes, Clock."]),
       until: "Always shows the time", build: "",
-      ok: "Opens Timers: start a kitchen timer from the remote", platforms: EVERY(), sizes: sz(["tile", "wtile", "small", "medium", "wide", "xl", "hero", "full"], [2, 2]) },
+      ok: "Opens Timers: start a kitchen timer from the remote", platforms: EVERY(), sizes: sz(["tile", "wtile", "small", "medium", "wide", "xl", "hero", "full"], [2, 1]) },
     tallclock: { name: "Tall clock", status: "works", what: "Tall thin digits that fill the space", needs: ["Nothing: it uses the TV's own clock"],
       setup: setup("nothing", CLOCK_STEPS), until: "Always shows the time", build: "",
-      ok: "Opens Timers", platforms: EVERY(), sizes: sz(["tile", "wtile", "small", "medium", "wide", "xl", "hero", "full"], [2, 2]) },
+      ok: "Opens Timers", platforms: EVERY(), sizes: sz(["tile", "wtile", "small", "medium", "wide", "xl", "hero", "full"], [2, 1]) },
     glassclock: { name: "Glass clock", status: "works", what: "Big digits filled with the scene's photo", needs: ["Nothing: the scenes come with Couch TV"],
       setup: setup("nothing", CLOCK_STEPS), until: "Always shows the time", build: "",
-      ok: "Opens Timers", platforms: EVERY(), sizes: sz(["wtile", "small", "medium", "wide", "xl", "hero"], [4, 2]) },
+      ok: "Opens Timers", platforms: EVERY(), sizes: sz(["wtile", "small", "medium", "wide", "xl", "hero"], [2, 1]) },
     analog: { name: "Analogue clock", status: "works", what: "A clock face with hands", needs: ["Nothing: it uses the TV's own clock"],
       setup: setup("nothing", CLOCK_STEPS), until: "Always shows the time", build: "",
       ok: "Opens Timers", platforms: EVERY(), sizes: sz(["tile", "small", "large"], [2, 2]) },
     flipclock: { name: "Flip clock", status: "works", what: "Digits on flip cards", needs: ["Nothing: it uses the TV's own clock"],
       setup: setup("nothing", CLOCK_STEPS), until: "Always shows the time", build: "",
-      ok: "Opens Timers", platforms: EVERY(), sizes: sz(["wtile", "medium", "wide"], [4, 2]) },
+      ok: "Opens Timers", platforms: EVERY(), sizes: sz(["wtile", "medium", "wide"], [4, 1]) },
     wordclock: { name: "Time in words", status: "works", what: "\"Twenty to eight, Wednesday morning\"", needs: ["Nothing: it uses the TV's own clock"],
       setup: setup("nothing", CLOCK_STEPS), until: "Always shows the time", build: "",
       ok: "Opens Timers", platforms: EVERY(), sizes: sz(["wtile", "small", "medium", "large"], [4, 2]) },
@@ -308,23 +307,17 @@
       ok: "OK on a game opens it", platforms: plat("works", "computer", "computer", { vidaa: "Needs a home computer: the website home cannot open apps." }), sizes: sz(["small", "medium", "wide"], [4, 3]) },
 
     // ---------- music ----------
-    nowplaying: { name: "Now playing", status: "setup", what: "The song playing on this TV: cover, song and artist", needs: [WATCH_NEED],
+    nowplaying: { name: "Now playing", status: "setup", what: "The song playing on this TV: cover, song and artist", needs: [MUSIC_NEED],
       // any music app through the on-TV app or a home computer; Couch TV's home alone reads only Spotify's
       // media session (SpotifyPlayer.kt, home.spotify_player), so the computer is not the one way
-      setup: setup("tv", { android: ["Any music app shows with the Couch TV app on this TV or a home computer. With neither, only Spotify shows, if it was switched on when Couch TV was set up.", OPEN, "Go down to Look and scenes, then Now playing card, and make it On.", "Play music in Spotify or any music app."],
+      setup: setup("tv", { android: ["On your computer, open Couch TV Setup and connect to this TV.", "Pick Live from this TV, then Turn on Now playing. It lets Couch TV see the song playing in any music app on this TV.", "Play music in Spotify or any music app: the song shows here."],
         web: ["Not possible on this TV: it does not say what is playing."], vidaa: ["Not possible on this TV: it does not say what is playing."] }),
       until: "\"Nothing playing\" while nothing plays", build: "",
       ok: "Opens the player: back, play or pause, next, volume", platforms: plat("setup", "no", "no", { web: "This TV does not say what is playing.", vidaa: "This TV does not say what is playing." }), sizes: sz(["tile", "wtile", "small", "medium", "large"], [2, 2]) },
     soundscape: { name: "Soundscape", status: "works", what: "Rain, fire, waves or soft noise, played by the home", needs: ["Nothing: the sounds come with Couch TV"],
       setup: setup("nothing", ["Nothing to set up.", "Move to the widget and press OK to start or stop the sound."]), until: "Always ready", build: "",
       ok: "Starts or stops the sound", platforms: EVERY(), sizes: sz(["tile", "wtile"], [2, 2]) },
-    queue: { name: "Up next queue", status: "setup", what: "The next songs in your Spotify queue", needs: [QUEUE_NEED, "Only Spotify: TVs and other music apps do not share their queue"],
-      setup: setup("computer", { android: ["Needs a home computer that stays on, running Couch TV.", SPOTIFY_ON, "Play music in Spotify on any phone, computer or speaker: the next songs in your queue show here."],
-        web: ["Keep the home computer on: it runs Couch TV for this TV.", SPOTIFY_ON, "Play music in Spotify on any phone, computer or speaker: the next songs in your queue show here."],
-        vidaa: ["With a home computer that stays on: connect Spotify once on it (open the Couch TV Spotify page on it and sign in).", "With the website home and no computer: sign in to Spotify once on your own Couch TV site (setup guide, Hisense VIDAA, Spotify).", "Play music in Spotify: the next songs in your queue show here."] }),
-      until: "\"Needs Spotify connected\", and where it is set up", build: "",
-      ok: "Opens the next ten songs, big", platforms: plat("computer", "computer", "setup", { android: "Needs a home computer with Spotify connected. Only Spotify shares its queue.", web: "Works while the home computer is on, with Spotify connected on it.", vidaa: "Works with the home computer, or the website home with Spotify signed in." }), sizes: sz(["small", "tall", "large"], [4, 4]) },
-    speakers: { name: "Speakers", status: "setup", what: "Each speaker, what it plays and its volume", needs: [HA_NEED, "Your speakers picked on the TV"],
+    speakers: { name: "Speakers", status: "setup", what: "Each speaker, what it plays and its volume, and AirPlay speakers playing together", needs: [HA_NEED + ", or AirPlay 2 speakers and a Mac at home that stays on, running Couch TV", "Your speakers picked on the TV"],
       setup: setup("tv", haSteps("speakers (up to 6, any Home Assistant knows)", "Press Home: each speaker and its volume show here." + PICK_HERE)),
       until: "\"Needs Home Assistant\", and where it is set up", build: "",
       ok: "Opens the speakers: louder, quieter, play and pause for each", platforms: HA_PLAT(), sizes: sz(["wtile", "small", "tall"], [4, 2]) },
@@ -356,6 +349,16 @@
       setup: setup("tv", haSteps("sensors (up to 8: the pool, a rain gauge, humidity)", "Press Home: the reading shows here. Hold OK on it, then Edit on the TV, to pick the sensor.")),
       until: "\"Needs Home Assistant\", and where it is set up", build: "",
       ok: "Opens the reading big with its last 24 hours; Left and Right reach your other sensors", platforms: HA_PLAT(), sizes: sz(["tile", "wtile", "small"], [2, 2]) },
+    // the pool (lane C, 28 Nov 2026): any pool Home Assistant has, or AstralPool Connect 10 through the account (Couch TV Studio's
+    // server asks ConnectMyPool with the pool's approval code, which stays locked in the account)
+    pool: { name: "Pool", status: "setup", what: "The pool's water temperature, the pump, the heater, the lights and the chlorinator", needs: [HA_NEED + ", or an AstralPool Connect 10 approved for home automation", "Your pool's parts picked on the TV or in Couch TV Studio"],
+      setup: setup("tv", (function () {
+        var c10 = "Got an AstralPool Connect 10? In Couch TV Studio pick the widget, then Your details, and add its approval code instead.";
+        var st = haSteps("pool sensors and switches", "Press Home: the pool shows here. Hold OK on it, then Edit on the TV, to say which is the pump, the heater and the lights.");
+        return { android: [c10].concat(st.android.slice(1)), web: st.web, vidaa: st.vidaa };
+      })()),
+      until: "\"Needs Home Assistant\", and where it is set up", build: "",
+      ok: "Opens the pool: switch the pump, the heater and the lights", platforms: plat("setup", "computer", "computer", { android: "Home Assistant: set up on the TV. Connect 10: through your Couch TV account, on a TV linked to it.", web: "Home Assistant or Connect 10: the home computer talks to it for this TV.", vidaa: "Needs a home computer: the website home cannot reach Home Assistant." }), sizes: sz(["tile", "wtile", "small", "medium", "wide", "large"], [2, 2]) },
     // the launcher reads Android's own Bluetooth battery levels (tv-home/android Batteries.kt)
     battery: { name: "Batteries", status: "setup", what: "The remotes, game controllers and headphones paired with this TV, and the charge left in each, as rings",
       needs: ["A Google TV, Android TV or Fire TV, with Bluetooth remotes or controllers that report their charge"],
@@ -450,14 +453,21 @@
     welcome: { name: "Welcome words", status: "works", what: "A greeting in your own words, or each guest by name with their check in or check out time from your bookings calendar", needs: ["The words, typed in Couch TV Studio, or on the TV (hold OK on the widget, Edit on the TV) or the phone", "For guest names: your Airbnb, Booking.com or VRBO calendar link, typed on the TV"],
       setup: setup("designer", {
         android: inStudio("type the words (no numbers or web addresses). For guest names, pick Guest name from: Bookings calendar").concat([
-          "On the TV: Home settings, Designs, At home, Guests. Paste your Airbnb, Booking.com or VRBO calendar link with the phone remote's Type on the TV.",
+          "On the TV: Settings, More, Designs, At home, Guests. Paste your Airbnb, Booking.com or VRBO calendar link with the phone remote's Type on the TV.",
           "Set Check in from and Check out by. Airbnb's link has no names: type each guest's first name once under Next guest."]),
         web: inStudio("type the words (no numbers or web addresses). For guest names, pick Guest name from: Bookings calendar").concat([
-          "On the TV: Home settings, Designs, At home, Guests, and type your bookings calendar link. The home computer reads it, so keep it on.",
+          "On the TV: Settings, More, Designs, At home, Guests, and type your bookings calendar link. The home computer reads it, so keep it on.",
           "Set Check in from and Check out by. Airbnb's link has no names: type each guest's first name once under Next guest."]),
         vidaa: inStudio("type the words (no numbers or web addresses)").concat(["Guest names from a bookings calendar need a home computer that stays on, running Couch TV. The website home cannot read a calendar."]) }),
       until: "Always shows the words. With guest names on and no bookings link yet: \"Add your bookings calendar\", and where", build: "",
       ok: "Nothing: it is to look at", platforms: EVERY(), sizes: sz(["wline", "wtile", "medium", "wide"], [4, 1]) },
+    // TV settings (Phase 3 item 17): one small tile that opens the TV's own settings; also an app in a folder or
+    // the dock ("tvsettings") and a quick button. Google TV, Android TV and Fire TV open Settings straight away
+    // (app.js openTvSettings: the launcher, else the bridge); elsewhere the TV says to press its own Settings key.
+    tvsettings: { name: "TV settings", status: "works", what: "Opens your TV's own settings: picture, sound, Wi-Fi and apps", needs: ["Nothing"],
+      setup: setup("nothing", ["Nothing to set up. OK on it opens the TV's own settings."]),
+      until: "Always shows", build: "",
+      ok: "Opens the TV's own settings", platforms: plat("works", "computer:partial", "works:partial", { web: "On a TV without the Couch TV app it says to press the remote's own Settings key.", vidaa: "On Vidaa it says to press the remote's own Settings key." }), sizes: sz(["tile", "wtile"], [2, 2]) },
     quick: { name: "Quick buttons", status: "works", what: "Sleep timer, picture mode, look, input and more", needs: ["Nothing: buttons this TV cannot do are left out"],
       setup: setup("tv", { android: [OPEN, "Go down to Quick buttons and press OK.", "OK shows or hides a button. Hold OK on one to move it along.", "Or pick this widget's own buttons in Couch TV Studio."],
         web: [OPEN, "Go down to Quick buttons and press OK.", "OK shows or hides a button. Picture mode and input need a Google TV, Android TV or Fire TV."],
@@ -617,6 +627,14 @@
       st("now", "Show power now", "toggle", true, "The power being made or used right now, beside today's total, in a big widget.", "design", ALL, true)],
     speakers: [st("players", "Speakers", "device", [], "Which speakers show here. None picked shows every one picked in Smart home.", "tv", ON_TV, true,
       { domain: "media_player", many: true, max: 6, needs: HA, "private": true })],
+    pool: [st("via", "Your pool", "choice", "ha", "Home Assistant covers Zodiac, Davey, Halo, Viron, Hayward and Pentair. Connect 10 uses ConnectMyPool with your pool's approval code.", "design", ALL, true,
+        { options: [["ha", "Through Home Assistant"], ["connect10", "AstralPool Connect 10"]] }),
+      st("water", "Water temperature", "device", "", "Which sensor is the water. Empty finds one named for the pool or spa.", "tv", ON_TV, true, { domain: "sensor", needs: HA, "private": true }),
+      st("pump", "Pump", "device", "", "Which switch runs the filter pump.", "tv", ON_TV, true, { domain: ["switch", "fan"], needs: HA, "private": true }),
+      st("heater", "Heater", "device", "", "Which switch or thermostat heats the pool.", "tv", ON_TV, true, { domain: ["switch", "climate"], needs: HA, "private": true }),
+      st("light", "Lights", "device", "", "Which light or switch is the pool lights.", "tv", ON_TV, true, { domain: ["light", "switch"], needs: HA, "private": true }),
+      st("chlor", "Chlorinator", "device", "", "Which sensor shows the chlorinator: salt, output or chlorine.", "tv", ON_TV, true, { domain: "sensor", needs: HA, "private": true }),
+      HEADING("A heading for this widget. Empty shows Pool.")],
     scenes: [st("scenes", "Scenes", "device", [], "Which scenes show here. None picked shows every one picked in Smart home. Never one for a lock, alarm, garage door or gate. A script does what it was built to do.", "tv", ON_TV, true,
       { domain: ["scene", "script"], many: true, max: 10, needs: HA, "private": true })],
     battery: [st("low", "Red below", "number", 20, "A charge under this shows in red, so you know to charge it.", "design", ALL, true, { min: 5, max: 50, step: 5 })],
@@ -744,12 +762,12 @@
     soundscape: [st("sound", "Sound", "choice", "rain", "OK on the widget plays it, and OK again stops it.", "design", ALL, true,
       { options: [["rain", "Rain"], ["fire", "Fire"], ["waves", "Waves"], ["brown", "Brown noise"]] }),
       st("volume", "Volume", "number", 50, "How loud this widget plays its sound.", "design", ALL, true, { min: 10, max: 100, step: 10 })],
-    queue: [HEADING("Empty shows Up next."),
-      st("count", "How many songs", "choice", "auto", "At most this many.", "design", ALL, true, { options: [["auto", "As many as fit"], [3, "3"], [5, "5"], [8, "8"]] })],
     games: [APPS_IN("Games", "Hold OK on a game to change, move or remove it."), HEADING("Empty shows Play.")],
     app: [APPS_IN("App", "Hold OK on it and pick Change app.")],
     folder: [st("label", "Folder name", "text", "", "Shown above the apps. On a tile it shows when the folder is opened. Empty shows no name.", "design", ALL, true, { max: 40 }),
-      APPS_IN("Apps in the folder", "Hold OK on an app to change, move or remove it."), ACROSS("A tile always shows four small apps.")],
+      APPS_IN("Apps in the folder", "Hold OK on an app to change, move or remove it."), ACROSS("A tile always shows four small apps."),
+      st("names", "Names under icons", "toggle", false, "Each app's name under its icon. Not on a tile.", "design", ALL, true)],
+    tvsettings: [st("words", "Words", "choice", "full", "What it says under the gear.", "design", ALL, true, { options: [["full", "TV settings"], ["short", "Settings"], ["none", "None"]] })],
     dock: [APPS_IN("Apps", "None picked shows this TV's own apps. Hold OK on an app to change, move or remove it."),
       st("more", "All apps at the end", "toggle", true, "A tile at the end that opens every app.", "design", ALL, true)],
     appgrid: [APPS_IN("Apps", "None picked shows this TV's own apps. Hold OK on an app to change, move or remove it."), ACROSS(),
@@ -788,16 +806,16 @@
         { options: [["day", "This day only"], ["week", "This week"]] }),
       st("ago", "Show how long ago", "toggle", true, "Off shows the year the photo was taken.", "design", ALL, true)],
     agenda: [
-      st("calendars", "Calendars", "tvlist", "all", "Which of this TV's calendars show here. Add them in Home settings, Designs, At home.", "tv", ON_TV, true, { from: "calendars", "private": true }),
+      st("calendars", "Calendars", "tvlist", "all", "Which of this TV's calendars show here. Add them in Settings, More, Designs, At home.", "tv", ON_TV, true, { from: "calendars", "private": true }),
       st("days", "Days", "choice", "two", "Today and tomorrow shows tomorrow once today is clear.", "design", ALL, true, { options: [["today", "Today"], ["two", "Today and tomorrow"], ["week", "This week"]] })],
     people: [
       st("who", "Who shows", "tvlist", [], "None picked shows everyone. Add people in Home settings, People.", "tv", ON_TV, true, { from: "people", many: true, max: 8, "private": true }),
       st("names", "Show names", "toggle", true, "Off shows only each person's picture.", "design", ALL, true)],
     note: [st("byline", "Show who it is from", "toggle", true, "The name typed under From with the note. On a tile, only the name shows.", "design", ALL, true)],
     // the list always draws its own name, so it has no heading of its own
-    list: [st("list", "List", "tvlist", "first", "Which of this TV's lists shows here. Add lists in Home settings, Designs, At home.", "tv", ON_TV, true, { from: "lists", "private": true }),
+    list: [st("list", "List", "tvlist", "first", "Which of this TV's lists shows here. Add lists in Settings, More, Designs, At home.", "tv", ON_TV, true, { from: "lists", "private": true }),
       st("done", "Show ticked items", "toggle", true, "Off hides what is already ticked.", "design", ALL, true)],
-    guide: [st("sections", "Parts of the guide", "tvlist", [], "Which parts show here. None picked shows them all. Write the guide in Home settings, Designs, At home.", "tv", ON_TV, true,
+    guide: [st("sections", "Parts of the guide", "tvlist", [], "Which parts show here. None picked shows them all. Write the guide in Settings, More, Designs, At home.", "tv", ON_TV, true,
       { from: "guide", many: true, max: 8, "private": true })],
     wifi: [st("hidepass", "Hide the password", "toggle", false, "On shows only the code to scan.", "design", ALL, true)],
     screentime: [st("appcount", "Apps shown", "choice", "auto", "Apps show beside the total on a Medium widget or bigger.", "design", ALL, true,
@@ -815,6 +833,65 @@
   };
   Object.keys(HOME_SET).forEach(function (k) { SETTINGS[k] = HOME_SET[k]; });
   Object.keys(SETTINGS).forEach(function (k) { if (C[k]) C[k].settings = SETTINGS[k]; });
+
+  // The computer route (fix-1129, 29 Nov 2026). Every widget that used to say "set up on the TV" now has a way to be
+  // set up from a computer or phone: Couch TV Studio (Your details), the account page, or Couch TV Setup. `route` is
+  // that in plain words: route.needs for the Studio's tips and the gallery listing, route.how as one line. The TV-menu
+  // steps stay in setup.steps (the setup card on the TV and a person who is standing at the TV still read them), and
+  // `needs` is untouched because the TV's own card is keyed by it (SHORT above). setup.where becomes "studio".
+  var YD = "Couch TV Studio (Your details) or your account page";
+  var ROUTE = {};
+  function route(kinds, needs, how) { kinds.forEach(function (k) { ROUTE[k] = { needs: needs, how: how }; }); }
+  var TOWN_WHERE = " A place for just one widget is in Your details too.";
+  route(["solar", "weather", "bigtemp", "hourly", "week", "rain", "uv", "sun", "air"], ["Your town, set in " + YD],
+    "In Couch TV Studio, tap the widget, open Your details and pick your town. Or pick it on your account page." + TOWN_WHERE);
+  route(["surf"], ["Your beach, picked in " + YD + ": the beach town nearest you", "A town near the coast: inland there is no swell"],
+    "In Couch TV Studio, tap the widget, open Your details and pick the beach town nearest you. Or pick it on your account page.");
+  route(["photo", "slideshow", "mosaic", "artframe"], ["Your photos, added in " + YD + ", or one photo put in the widget"],
+    "In Couch TV Studio, tap the widget, open Your details and add your photos. Or put one photo in the widget itself.");
+  route(["memory"], ["Your photos with the day each was taken, added in " + YD, "Photos taken on this day in another year"],
+    "In Couch TV Studio, tap the widget, open Your details and add your photos. Each one keeps the day it was taken.");
+  route(["keep", "keeprow", "upnext", "picks"], ["Who is watching, set in " + YD + ". The shows come from the Couch TV app on the TV or from Couch TV Setup on a home computer that stays on"],
+    "Pick who is watching in Couch TV Studio (Your details). The shows come from the Couch TV app on your TV, or from the Helper in Couch TV Setup on a home computer that stays on.");
+  route(["app"], ["An app picked in Couch TV Studio, from the apps installed on your TV"],
+    "In Couch TV Studio, tap the widget and pick the app. It lists the apps your TV has.");
+  route(["quick"], ["Nothing: buttons this TV cannot do are left out"], "Pick the buttons in Couch TV Studio. A button your TV cannot do is left out.");
+  route(["nowplaying"], ["Now playing switched on from Couch TV Setup on your computer"],
+    "Open Couch TV Setup on your computer and turn on Live from this TV. Switch it on or off any time on your account page.");
+  route(["speakers"], ["Home Assistant (a smart home app) running at home, or AirPlay 2 speakers and a Mac at home that stays on, running Couch TV", "Your speakers, picked in " + YD],
+    "Connect Home Assistant or your AirPlay 2 speakers in Couch TV Setup on your computer. Then pick the speakers in Couch TV Studio (Your details).");
+  [["aircon", "aircon rooms"], ["scenes", "scenes"], ["controls", "lights and switches"], ["camera", "cameras"], ["doorbell", "doorbell"], ["energy", "solar or energy sensor"], ["sensor", "sensors"]].forEach(function (p) {
+    route([p[0]], [HA_NEED, "Your " + p[1] + ", picked in " + YD],
+      "Connect Home Assistant in Couch TV Setup on your computer. Then pick your " + p[1] + " in Couch TV Studio (Your details).");
+  });
+  route(["pool"], ["Home Assistant (a smart home app) running at home, or an AstralPool Connect 10 approved for home automation", "Your pool's parts, picked in " + YD],
+    "Connect Home Assistant in Couch TV Setup on your computer, or add the Connect 10's approval code in Couch TV Studio (Your details). Then pick the pool's parts there.");
+  route(["battery"], ["A Google TV, Android TV or Fire TV, with Bluetooth remotes or controllers that report their charge"],
+    "Couch TV Setup on your computer gives the Nearby devices permission over your Wi-Fi. Nothing to tap on the TV.");
+  route(["bins"], ["Your bin night and bins, set in " + YD], "In Couch TV Studio, tap the widget, open Your details and pick the bin night, the bins and their lid colours.");
+  route(["people"], ["The people who watch, added in " + YD], "In Couch TV Studio, tap the widget, open Your details and add each person. Or add them on your account page.");
+  route(["agenda"], ["Your calendar's private address, pasted in " + YD, "Something to read the calendar: the Couch TV app on your TV, or a home computer"],
+    "In Couch TV Studio, tap the widget, open Your details and paste the calendar's private address. For Google Calendar it is the calendar's Settings, Secret address.");
+  route(["note"], ["A note, written in " + YD], "In Couch TV Studio, tap the widget, open Your details and write the note.");
+  route(["list"], ["A list, written in " + YD], "In Couch TV Studio, tap the widget, open Your details and add the list.");
+  route(["wifi"], ["The guest Wi-Fi's name and password, typed in " + YD], "In Couch TV Studio, tap the widget, open Your details and type the network name and password. The password stays in your account, never in a design.");
+  route(["guide"], ["The house guide, written in " + YD], "In Couch TV Studio, tap the widget, open Your details and write the guide.");
+  route(["commute"], ["Your town, and where you drive to, set in " + YD + " (never in the design)"],
+    "In Couch TV Studio, tap the widget, open Your details and pick where you drive from and to. Your town is there too.");
+  route(["welcome"], ["The words, typed in Couch TV Studio or on your phone", "For guest names: your Airbnb, Booking.com or VRBO calendar link, pasted in " + YD],
+    "In Couch TV Studio, tap the widget and type the words. For guest names, open Your details and paste the booking calendar's link.");
+  route(["screentime"], ["A Google TV, Android TV or Fire TV that allows screen time"],
+    "Set the daily goal in Couch TV Studio (Your details). Couch TV Setup on your computer allows the one Android permission it needs over your Wi-Fi.");
+  route(["ask"], ["The AI you choose: Claude, OpenAI, Google Gemini or another service, a model at home, or Couch TV at home", "Your own key for that service, kept in your account (a model on a home computer needs none)"],
+    "In Couch TV Studio, tap the widget, open Your details and pick who answers. Paste your key there, or send it from Couch TV Setup on your computer.");
+  route(["agent"], ["The Couch TV app on your TV or a home computer running Couch TV, for your agent to reach the TV", "An AI app that can use tools (MCP), such as Claude Desktop, Claude Code or Cursor, or any program on your network"],
+    "Open Couch TV Setup on your computer: it prints the lines to copy into your AI app.");
+  Object.keys(ROUTE).forEach(function (k) {
+    if (!C[k]) return;
+    C[k].route = ROUTE[k];
+    // "designer" (set here, in the editor) stays as it is; a record that said "tv" now says it is set up in Studio
+    if (C[k].setup.where === "tv") C[k].setup.where = k === "quick" ? "designer" : "studio";
+  });
 
   // A widget couch-tv cannot fill yet always shows the same card on a TV (widgets.js soon()), so its
   // `until` says exactly that, rather than each record wording it its own way
@@ -852,9 +929,9 @@
   // docs/LG.md option A). The app reads the weather itself (Open-Meteo), keeps notes, lists and photos by web
   // address, and opens apps itself (samsung/app/tizen.js tizen.application, lg/app/webos.js luna
   // applicationManager), so these work without the computer, as on a VIDAA with no computer. News, markets,
-  // the smart home, the agenda, Keep watching, the Spotify queue and the AI agent still need it.
+  // the smart home, the agenda, Keep watching and the AI agent still need it.
   var APP_ALONE = { works: "Works in the Couch TV app, with or without a home computer.", setup: "Works in the Couch TV app once it is set up, with or without a home computer." };
-  var OPENS_APPS = ["app", "folder", "dock", "appgrid", "games"], KEEP_PC = ["queue"];
+  var OPENS_APPS = ["app", "folder", "dock", "appgrid", "games"], KEEP_PC = [];
   ["Tizen", "webOS"].forEach(function (p) {
     Object.keys(C).forEach(function (k) {
       var x = C[k].platforms[p], v = C[k].platforms.VIDAA;
@@ -868,17 +945,17 @@
 
   // the setup card a TV shows for a widget that has nothing real to show yet: the first line says what
   // is missing, the second where to go. Built only from this file, never from a design.
-  var WHERE = { tv: "OK here shows the steps", phone: "Set up from the phone remote", computer: "OK here shows how to set it up", designer: "Set up in Couch TV Studio", nothing: "" };
+  var WHERE = { tv: "OK here shows the steps", studio: "Set up in Couch TV Studio", phone: "Set up from the phone remote", computer: "OK here shows how to set it up", designer: "Set up in Couch TV Studio", nothing: "" };
   var SHORT = {};
   // [the line, where to go, the line for a tile (two short lines at most)]
   SHORT[TOWN_NEED] = ["Set your town", "Home settings, Location", "Set your town"];
   SHORT[PHOTOS_NEED] = ["Add your photos", "Home settings, Look and scenes, Your photos", "Add photos"];
   SHORT[WATCH_NEED] = ["Needs the Couch TV app on this TV or a home computer", "OK here shows how", "Needs setting up"];
-  SHORT[HA_NEED] = ["Needs Home Assistant", "Home settings, Designs, Smart home", "Needs Home Assistant"];
-  SHORT[QUEUE_NEED] = ["Needs Spotify connected", "On the home computer. OK here shows how", "Needs Spotify"];
+  SHORT[MUSIC_NEED] = ["Turn on Now playing from your computer", "Couch TV Setup, Live from this TV. OK here shows how", "Needs setting up"];
+  SHORT[HA_NEED] = ["Needs Home Assistant", "Settings, More, Designs, Smart home", "Needs Home Assistant"];
   SHORT[C.card.needs[0]] = ["Type your words in Couch TV Studio", "Or a live number from the home computer. OK here shows how", "Type your words"];
   SHORT[C.surf.needs[0]] = ["Set your town by the beach", "Home settings, Location", "Set your town"];
-  var AT = "Settings (hold OK), Home settings, Designs, At home";
+  var AT = "Settings (hold OK), Settings, More, Designs, At home";
   SHORT[NOTE_NEED] = ["Write a note", AT, "Write a note"];
   SHORT[LIST_NEED] = ["Add a list", AT, "Add a list"];
   SHORT[WIFI_NEED] = ["Add your guest Wi-Fi", AT, "Add Wi-Fi"];
@@ -941,8 +1018,8 @@
   var NEED = {
     town: ["solar", "weather", "bigtemp", "hourly", "week", "rain", "uv", "sun", "air", "surf", "date"],
     photos: ["photo", "slideshow", "mosaic", "artframe", "memory"],
-    calendar: ["agenda"], spotify: ["queue"], wifi: ["wifi"], text: ["note", "list", "guide"], team: ["sports"],
-    ha: ["speakers", "aircon", "scenes", "controls", "camera", "doorbell", "energy", "sensor"]
+    calendar: ["agenda"], wifi: ["wifi"], text: ["note", "list", "guide"], team: ["sports"],
+    ha: ["speakers", "aircon", "scenes", "controls", "camera", "doorbell", "energy", "sensor", "pool"]
   };
   var NEED_OF = {};
   Object.keys(NEED).forEach(function (n) { NEED[n].forEach(function (k) { NEED_OF[k] = n; }); });
@@ -951,9 +1028,9 @@
     solar: "Sunrise and sunset", sun: "Sunrise and sunset", weather: "Your town's weather", bigtemp: "Your town's weather", hourly: "The next few hours",
     week: "The next 7 days", rain: "Rain in the next three hours", uv: "Today's UV", air: "How clean the air is", surf: "The swell at your beach",
     date: "Today's date and weather", photo: "One of your photos", artframe: "One of your photos", slideshow: "Your photos, one after another",
-    mosaic: "A few of your photos", memory: "Photos from this day", agenda: "Your next events", queue: "Your Spotify queue",
+    mosaic: "A few of your photos", memory: "Photos from this day", agenda: "Your next events",
     speakers: "Your speakers", aircon: "Your aircon", scenes: "Your scenes", controls: "Your lights and switches", camera: "Your camera",
-    doorbell: "Your doorbell", energy: "Your solar and power", sensor: "A reading from your home", wifi: "A code guests scan to join",
+    doorbell: "Your doorbell", energy: "Your solar and power", sensor: "A reading from your home", pool: "Your pool", wifi: "A code guests scan to join",
     note: "A note for everyone", list: "Shopping or to do", guide: "What guests need to know", sports: "Your team's games"
   };
   function setupNeed(kind) { return NEED_OF[kind] || null; }

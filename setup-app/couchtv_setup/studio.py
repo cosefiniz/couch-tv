@@ -225,10 +225,12 @@ OLD_SITE = "The website is not ready for this Setup yet. Try again later."
 
 
 def clean_account(acct):
-    """The account as the page may show it: name, covered email ("s***@example.com") and design name."""
+    """The account as the page may show it: name, email and design name. The website sends the whole address since
+    28 Nov 2026 (the owner: the person must see which account it is); a website from before sends it covered
+    ("s***@example.com"), and that still passes."""
     acct = acct if isinstance(acct, dict) else {}
     mail = acct.get("email")
-    ok = isinstance(mail, str) and re.fullmatch(r"[^\s@<>\x00-\x1f]{1,4}\*\*\*@[A-Za-z0-9.-]{1,80}", mail)
+    ok = isinstance(mail, str) and re.fullmatch(r"[^\s@<>\x00-\x1f‪-‮⁦-⁩]{1,64}@[A-Za-z0-9.-]{1,80}", mail)
     # the name is whatever its account says: letters that turn text round, and what makes it look like an email, go
     name = re.sub(r"[^\w .,'\u2019-]+", " ", str(acct.get("name") or ""))
     return {"name": re.sub(r"\s+", " ", name).strip()[:40] or None,
@@ -272,6 +274,9 @@ def _signed_in(link, ans):
                       "studio_bad")
     link.token = tok
     link.account = clean_account(ans.get("account"))
+    # trusted: the Yes was said on this network (one tap) or the sign in came from the website button's own link. Only then
+    # does the account send people, photos and town at set up; a typed sign in gets the design alone.
+    link.account["trusted"] = isinstance(ans, dict) and ans.get("trusted") is True
     return link.account
 
 
@@ -282,7 +287,18 @@ def handoff(link, code):
     return _signed_in(link, call("/v1/setup/handoff", {"handoff": c}))
 
 
-def device_start(link):
+def open_address(verify, user_code, tv_name=None):
+    """The address Setup opens for "Link this TV": the website's link page with the request in it, so the person
+    sees "Is this your TV?" and presses Yes, with no code to type. The name is only shown there."""
+    q = {"c": re.sub(r"[^A-Z0-9]", "", str(user_code).upper())}
+    name = re.sub(r"[^\w .,'&()+-]+", " ", str(tv_name or ""))
+    name = re.sub(r"\s+", " ", name).strip()[:40]
+    if name:
+        q["n"] = name
+    return verify + "?" + urllib.parse.urlencode(q, quote_via=urllib.parse.quote)
+
+
+def device_start(link, tv_name=None):
     ans = call("/v1/setup/device", {})
     code, dev = str(ans.get("user_code") or ""), str(ans.get("device_code") or "")
     if not (re.fullmatch(r"[A-Z0-9]{4}-?[A-Z0-9]{4}", code) and LONG_RE.match(dev)):
@@ -291,7 +307,8 @@ def device_start(link):
     verify = str(ans.get("verify") or base() + "/link-setup")
     if not verify.startswith(base() + "/"):
         verify = base() + "/link-setup"
-    return {"user_code": code, "verify": verify, "interval": max(2, min(int(ans.get("interval") or 3), 10))}
+    return {"user_code": code, "verify": verify, "open": open_address(verify, code, tv_name),
+            "interval": max(2, min(int(ans.get("interval") or 3), 10))}
 
 
 def device_poll(link):

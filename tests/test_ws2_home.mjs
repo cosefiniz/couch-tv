@@ -179,7 +179,10 @@ ok((await draw({ id: "p1", kind: "mosaic", opts: { count: "auto" } }, phData, nu
   ok(noBooks.empty && /Add your bookings calendar/.test(noBooks.text), "agenda.calendars: bookings picked with none set: it says what to add: " + noBooks.text);
   await cycle("agenda.days week", { id: "a1", kind: "agenda" }, agData, { days: "week" }, (d, s) => {
     ok(!/Dentist/.test(d.text) && /Today/.test(d.text), "agenda: today and tomorrow by default, nothing three days on: " + d.text);
-    ok(/Dentist/.test(s.text) && /This week/.test(s.text) && /(Sun|Mon|Tue|Wed|Thu|Fri|Sat) 10/.test(s.text), "agenda.days: This week, with each day named: " + s.text);
+    // P3a (any size): the agenda is drawn at its own 560 x 360 layout and scaled up, so a few rows show, then "and N more";
+    // the week is told by its heading and its count, which now takes in Dentist three days on
+    const cnt = (x) => +((/· (\d+) events?/.exec(x.text) || [])[1] || 0);
+    ok(/This week/.test(s.text) && cnt(s) > cnt(d) && (/Dentist/.test(s.text) || /and \d+ more/.test(s.text)), "agenda.days: This week, counting the whole week: " + d.text + " / " + s.text);
   });
   const tmw = { home: { cal: { set: true, events: main.slice(1) }, books: { set: false } } };
   await cycle("agenda.days today", { id: "a1", kind: "agenda" }, tmw, { days: "today" }, (d, s) => {
@@ -334,7 +337,7 @@ const press = async (p, k, wait) => { await p.keyboard.press(k); await p.waitFor
 async function closeSettings() { for (let k = 0; k < 6 && await tv.evaluate(() => document.getElementById("settings").classList.contains("on")); k++) await press(tv, "Escape", 250); await tv.waitForTimeout(700); }
 async function homeSettingsWidgets() {
   await tv.evaluate(() => window.tv.settingsKey()); await tv.waitForTimeout(250); await press(tv, "Enter", 500);
-  const secs = await tv.evaluate(() => [...document.querySelectorAll("#set-secs .ssec")].map((e) => e.textContent.trim()));
+  const secs = await tv.evaluate(() => { window.tv.settingsMore(); return [...document.querySelectorAll("#set-secs .ssec")].map((e) => e.textContent.trim()); });
   const i = secs.indexOf("Designs");
   const at = await tv.evaluate(() => [...document.querySelectorAll("#set-secs .ssec")].findIndex((e) => e.classList.contains("focus")));
   for (let k = 0; k < Math.abs(i - at); k++) await press(tv, i > at ? "ArrowDown" : "ArrowUp", 80);
@@ -356,7 +359,7 @@ async function holdOn(id) {
 }
 {
   const rows = (await homeSettingsWidgets()).join(" | ");
-  W14.forEach((x) => ok(rows.indexOf(NAMES[x[0]] + ", ") >= 0, x[0] + ": in Home settings, Designs, Widgets on this home (" + NAMES[x[0]] + "): " + rows.slice(0, 400)));
+  W14.forEach((x) => ok(rows.indexOf(NAMES[x[0]] + ", ") >= 0, x[0] + ": in Settings, More, Designs, Widgets on this home (" + NAMES[x[0]] + "): " + rows.slice(0, 400)));
   for (const x of W14) {
     const items = await holdOn(idOf(x[0]));
     ok(items[0] === "Settings" && items[1] === "Edit on the TV", x[0] + ": Hold OK offers Edit on the TV (" + items.join(", ") + ")");

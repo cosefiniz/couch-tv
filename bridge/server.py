@@ -54,9 +54,13 @@ import smarthome
 import haphone
 import bookings
 import direct
+import rooms
 import matter
+import airplay
+import pool
 import say
 import phonepage
+import appicons
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -108,6 +112,10 @@ def make_tv(cfg):
 
 
 TVS = {c["id"]: make_tv(c) for c in TV_CONFIG["tvs"]}
+# Start from the installed list last read, so a bridge restarted while a TV is off does not offer
+# the whole catalogue as maybe-installed; it is read again (and saved) once the TV answers.
+for _id, _t in TVS.items():
+    _t.state["installed"]["packages"] = store.installed_packages(_id)
 DEFAULT_TV = TV_CONFIG["default"]
 _current = contextvars.ContextVar("tv", default=DEFAULT_TV)
 
@@ -618,6 +626,9 @@ async def _refresh_installed():
     except Exception:
         pk = None
     if pk:
+        pk = set(pk)
+        if pk != installed["packages"]:
+            store.save_installed(_current.get(), pk)
         installed["packages"], installed["checked"] = pk, time.time()
 
 
@@ -919,7 +930,9 @@ async def h_launch(request):
     record_action(request, "launch", {"app": target}, bool(got))
     if not got:
         await installed_packages(max_age=0)
-        if installed["packages"] is not None and pkg_of(app) not in installed["packages"]:
+        # Only a list read just now counts: one saved before a restart may predate an install.
+        fresh = time.time() - installed["checked"] < 60
+        if fresh and installed["packages"] is not None and pkg_of(app) not in installed["packages"]:
             raise ApiError(
                 404,
                 f"{app['name']} is not installed on the TV",
@@ -1227,6 +1240,15 @@ async def play(title, season=None, episode=None, service=None, who=None, resume=
     if started is not None:
         result["started"] = started
     return result
+
+
+async def h_tizen_icon(request):
+    """A Samsung app's icon, looked up by its name (bridge/appicons.py): the TV hands couch-tv no
+    other app's icon."""
+    data = await appicons.icon(request.query.get("name"))
+    if not data:
+        raise ApiError(404, "no icon for that app", key="err_not_found")
+    return web.Response(body=data, content_type="image/png", headers={"Cache-Control": "max-age=604800"})
 
 
 async def h_tizen_next(request):
@@ -3199,6 +3221,8 @@ def clean_settings(s):
         out["glass_amount"] = s["glass_amount"]
     if s.get("clock_style") in ("frosted", "liquid"):
         out["clock_style"] = s["clock_style"]
+    if s.get("digits") in ("latin", "arab"):
+        out["digits"] = s["digits"]
     if isinstance(s.get("clock_seconds"), bool):
         out["clock_seconds"] = s["clock_seconds"]
     if isinstance(s.get("football_leagues"), list):
@@ -3230,6 +3254,10 @@ def clean_settings(s):
         out["ambient_weather"] = s["ambient_weather"]
     if isinstance(s.get("ambient_sun_grade"), bool):
         out["ambient_sun_grade"] = s["ambient_sun_grade"]
+    if isinstance(s.get("shabbat"), bool):
+        out["shabbat"] = s["shabbat"]
+    if isinstance(s.get("shabbat_look"), bool):
+        out["shabbat_look"] = s["shabbat_look"]
     if s.get("nav_sound") in ("system", "soft", "off"):
         out["nav_sound"] = s["nav_sound"]
     if s.get("start_focus") in ("people", "apps", "keep_watching"):
@@ -3488,6 +3516,37 @@ def _tv_ips():
     return _tv_addrs["ips"]
 
 
+_tv_by_addr = {"at": 0.0, "map": {}}
+
+
+def tv_id_of(request):
+    """The id (config.json) of the TV asking, found by its address; None for this computer, a phone or anything else."""
+    ip = client_ip(request)
+    if not ip:
+        return None
+    if time.time() - _tv_by_addr["at"] > 300:
+        m = {}
+        for c in config.TVS:
+            h = config.tv_host(c)
+            if not h:
+                continue
+            try:
+                for a in socket.getaddrinfo(str(h), None):
+                    m.setdefault(a[4][0], c["id"])
+            except OSError:
+                pass
+        _tv_by_addr.update(at=time.time(), map=m)
+    return _tv_by_addr["map"].get(ip)
+
+
+def room_of(request):
+    """The room the account gave the TV asking (bridge/rooms.py), or None: no cap."""
+    try:
+        return HA.direct.room(tv_id_of(request)) if HA.direct else None
+    except Exception:
+        return None
+
+
 def secret_caller_ok(request):
     if config.PAIRING_KEY:
         return True   # the middleware has already checked the key on every /api/ call
@@ -3543,7 +3602,7 @@ async def h_stay_names(request):
 
 async def h_ha_info(request):
     # phone: this bridge serves the phone page that sets smart home up (bridge/haphone.py, /ha)
-    return ok(info=HA.info(), status=dict(HA.status(), phone=True))
+    return ok(info=rooms.info(room_of(request), HA.info()), status=dict(HA.status(), phone=True))
 
 
 # Smart home set up from a phone: the TV shows a QR code for /ha (bridge/haphone.py). One entry URL,
@@ -3562,7 +3621,26 @@ async def h_ha(request):
     action = str(data.get("action") or "")
     if action not in smarthome.ACTIONS:
         return ok(result={"ok": False, "error": "refused"})
-    return ok(result=await HA.answer(action, data.get("entity"), data.get("value")))
+    # per room: a TV whose room the account set never reaches another room's air con, lights or speakers (bridge/rooms.py)
+    room = room_of(request)
+    if not rooms.ask_ok(room, action, data.get("entity")):
+        return ok(result={"ok": False, "error": "refused"})
+    return ok(result=rooms.answer(room, action, await HA.answer(action, data.get("entity"), data.get("value"))))
+
+
+@tv_or_paired
+async def h_ha_room(request):
+    """The TV's page hands over the room its account gave it ({room}: details.rooms[<account tv id>], or null for none).
+    A TV sets its own room only; a paired phone or this computer names the TV with "tv"."""
+    data = await body(request)
+    tv = tv_id_of(request)
+    if not tv:
+        want = str(data.get("tv") or "")
+        if want and (config.PAIRING_KEY or client_ip(request) is None) and any(c["id"] == want for c in config.TVS):
+            tv = want
+    if not tv or not HA.direct:
+        return ok(result={"ok": False, "error": "refused"})
+    return ok(result={"ok": True, "room": HA.direct.set_room(tv, data.get("room"))})
 
 
 @tv_or_paired
@@ -3603,6 +3681,84 @@ def push_matter(_devices=None):
 
 
 MATTER = matter.Matter(config.DATA, config.CONFIG.get("matter"), on_change=push_matter)
+
+
+# ---------- AirPlay 2 speaker groups for the Speakers widget (bridge/airplay.py, lane C 28 Nov 2026) ----------
+# A Mac's Music app plays to several AirPlay 2 speakers in sync (home-hub's Whole House). The TV reads the speakers and
+# their volume, starts a group, stops it and sets each speaker's volume. Names only: never an address. Only the TV (or a
+# paired phone) may start or change anything, the same rule as Home Assistant's /api/ha.
+AIRPLAY = airplay.AirPlay(config.DATA, config.CONFIG.get("airplay"))
+
+
+async def h_airplay_get(request):
+    if AIRPLAY.enabled:
+        try:
+            await AIRPLAY.read_devices()
+        except Exception:
+            AIRPLAY.error = "music"
+    return ok(airplay=AIRPLAY.state())
+
+
+def _airplay_fail(e):
+    if isinstance(e, ValueError):
+        return ok(result={"ok": False, "error": "group" if str(e) == "group" else "speakers"})
+    if str(e) == "off":
+        return ok(result={"ok": False, "error": "off"})
+    log.warning("airplay: %s", e)
+    return ok(result={"ok": False, "error": "music"})
+
+
+@tv_or_paired
+async def h_airplay_play(request):
+    data = await body(request)
+    sp = data.get("speakers")
+    if sp is not None and (not isinstance(sp, list) or len(sp) > airplay.MAX_SPEAKERS):
+        raise ApiError(400, "speakers must be a list of up to 12 names", key="err_body_must_be_json_object")
+    try:
+        await AIRPLAY.activate(speakers=sp, group=data.get("group"))
+    except Exception as e:
+        return _airplay_fail(e)
+    return ok(result={"ok": True}, airplay=AIRPLAY.state())
+
+
+@tv_or_paired
+async def h_airplay_stop(request):
+    try:
+        await AIRPLAY.release()
+    except Exception as e:
+        return _airplay_fail(e)
+    return ok(result={"ok": True}, airplay=AIRPLAY.state())
+
+
+@tv_or_paired
+async def h_airplay_volume(request):
+    data = await body(request)
+    v = data.get("value")
+    if not isinstance(v, (int, float)) or isinstance(v, bool) or not 0 <= v <= 100:
+        raise ApiError(400, "value must be 0 to 100", key="err_body_must_be_json_object")
+    try:
+        await AIRPLAY.set_volume(data.get("name"), v)
+    except Exception as e:
+        return _airplay_fail(e)
+    return ok(result={"ok": True}, airplay=AIRPLAY.state())
+
+
+# ---------- AstralPool Connect 10 for the web TVs this computer runs (bridge/pool.py, lane C) ----------
+# The approval code is in .env (CONNECTMYPOOL_CODE), never in config.json and never sent to a TV: the TV gets the readings only.
+POOL = pool.Pool(config.CONFIG.get("pool"), os.environ.get("CONNECTMYPOOL_CODE"))
+
+
+@tv_or_paired
+async def h_pool(request):
+    data = await body(request)
+    if not POOL.enabled:
+        return ok(pool={"ok": False, "error": "computer_key"})
+    try:
+        if data.get("action") is not None:
+            await POOL.act(data.get("action"))
+        return ok(pool=await POOL.status())
+    except pool.PoolError as e:
+        return ok(pool={"ok": False, "error": e.code})
 
 
 @tv_or_paired
@@ -4057,12 +4213,6 @@ async def h_spotify_control(request):
         }
         await tv.adb("shell", "input", "keyevent", key_map[action], timeout=5)   # every cmd_map action has one
     return ok(success=True)
-
-
-async def h_music_queue(request):
-    """The Up next widget: the next songs on the Spotify account (bridge/spotify_now.py), or queue None
-    when Spotify is not connected here. TVs do not share any app's queue, so Spotify is the only source."""
-    return ok(configured=spotify_now.status()["connected"], queue=await spotify_now.queue())
 
 
 # ---------- Spotify's now playing for the whole account (bridge/spotify_now.py, optional) ----------
@@ -5279,7 +5429,7 @@ async def keep_disabled_loop():
 
 
 def _maybe_refresh_installed():
-    if tv.adb_ok and installed["packages"] is None:
+    if tv.adb_ok and not installed["checked"]:
         asyncio.ensure_future(installed_packages(wait=False))
 
 
@@ -5955,6 +6105,7 @@ def make_app():
     r.add_post("/api/say/scene", h_say_scene)
     r.add_get("/api/tizen/next", h_tizen_next)
     r.add_post("/api/tizen/answer", h_tizen_answer)
+    r.add_get("/api/tizen/icon", h_tizen_icon)
     r.add_get("/api/webos/apps", h_webos_apps)
     r.add_get("/api/webos/icon/{id}", h_webos_icon)
     r.add_get("/api/roku/apps", h_roku_apps)
@@ -6008,6 +6159,7 @@ def make_app():
     r.add_post("/api/ha/check", h_ha_check)
     r.add_post("/api/ha/save", h_ha_save)
     r.add_post("/api/ha/forget", h_ha_forget)
+    r.add_post("/api/ha/room", h_ha_room)
     r.add_post("/api/ha/phone", h_ha_phone)
     HA_PHONE.routes(r)
     r.add_post("/api/ha/direct", h_direct)
@@ -6017,6 +6169,11 @@ def make_app():
     r.add_post("/api/matter/command", h_matter_command)
     r.add_post("/api/matter/remove", h_matter_remove)
     r.add_post("/api/matter/rename", h_matter_rename)
+    r.add_get("/api/airplay", h_airplay_get)
+    r.add_post("/api/airplay/play", h_airplay_play)
+    r.add_post("/api/airplay/stop", h_airplay_stop)
+    r.add_post("/api/airplay/volume", h_airplay_volume)
+    r.add_post("/api/pool", h_pool)
     r.add_get("/api/settings", h_settings_get)
     r.add_post("/api/settings", h_settings_set)
     # the phone's Home settings page (phonepage.py) and the TV home's side of it
@@ -6035,7 +6192,6 @@ def make_app():
     r.add_get("/ontv/shim.js", h_setup_shim)
     r.add_get("/api/continue", h_continue)
     r.add_get("/api/music", h_music)
-    r.add_get("/api/music/queue", h_music_queue)
     r.add_get("/api/spotify/login", h_spotify_login)
     r.add_get("/api/spotify/callback", h_spotify_callback)
     r.add_get("/api/spotify/status", h_spotify_status)
@@ -6092,9 +6248,11 @@ def make_app():
                 app["loops"] += [for_tv(tv_id, keep_disabled_loop), for_tv(tv_id, media_watch_loop)]
         app["bonjour"] = await advertise_for_appletv()
         await MATTER.start()
+        await AIRPLAY.start()
 
     async def on_cleanup(_):
         await MATTER.stop()
+        await AIRPLAY.stop()
         if finder._session and not finder._session.closed:
             await finder._session.close()
         if app.get("bonjour"):

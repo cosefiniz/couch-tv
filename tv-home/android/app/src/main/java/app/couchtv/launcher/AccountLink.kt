@@ -68,7 +68,7 @@ object AccountLink {
     fun letGo(token: String) {
         Thread {
             runCatching {
-                val c = java.net.URL("$STUDIO/v1/setup/leave").openConnection() as java.net.HttpURLConnection
+                val c = java.net.URL("${studio()}/v1/setup/leave").openConnection() as java.net.HttpURLConnection
                 try {
                     c.instanceFollowRedirects = false
                     c.connectTimeout = 10000
@@ -105,6 +105,24 @@ object AccountLink {
     // https, no redirects followed (the token never goes anywhere else), no cookies, at most 64 KB read.
     // The page gets only what readInbox keeps: one checked CTV1 code and its title, or a state.
     const val STUDIO = "https://couchtv.joshuaseage.com"
+    /** Where the inbox and leave calls go: always [STUDIO], except a DEBUG build made with -PstudioTestUrl=<local site>
+     *  (emulator tests of Send to a linked TV against a local site; a release build never reads it). */
+    fun studio(): String = BuildConfig.STUDIO_TEST.takeIf { BuildConfig.DEBUG && testSiteOk(it) } ?: STUDIO
+    /** A test site is accepted only as https, or as plain http to this computer's own address (127.0.0.1) with a port; the emulator
+     *  tests reach their local site with adb reverse of that port. Anything else is ignored. */
+    fun testSiteOk(url: String): Boolean = Regex("https://[A-Za-z0-9.:-]+|http://127\\.0\\.0\\.1:\\d{1,5}").matches(url)
+    /** What the TV page's design_store is in a DEBUG build made with -PstudioTestUrl (null for every release and every normal debug
+     *  build, which keep the config they have). The page takes only https, or plain http to this computer, so a test site is
+     *  used as it is when testSiteOk; anything else gives null. A debug build with a test site never asks the live store. */
+    fun testStoreBase(studio: String = studio()): String? {
+        if (studio == STUDIO) return null
+        return if (testSiteOk(studio)) studio else null
+    }
+    /** The line added to the TV page's config.js in such a build, after whatever config it had. */
+    fun testStoreLine(base: String?): String =
+        if (base == null) "" else "\nwindow.COUCH_CONFIG = Object.assign(window.COUCH_CONFIG || {}, { design_store: \"$base\" });\n"
+    /** The pool readings call (S8): the same switch as the inbox and leave calls, so the emulator test URL reaches it too. */
+    fun poolUrl(): String = "${studio()}/v1/setup/pool"
     private const val INBOX_MAX = 64 * 1024
     // When the TV asks is the page's (design-code.js, app.js: after 30 minutes away, a press, or once a week; Studio's
     // poll only when longer). Here the numbers are only kept sane: poll 30 s to 20 days (a week when missing),
@@ -131,6 +149,8 @@ object AccountLink {
         }
         val j = try { org.json.JSONObject(body) } catch (e: Exception) { return out.put("state", "error") }
         val poll = clampSecs(j.opt("poll").let { if (it is Number) it.toLong() else null }, POLL_MIN, POLL_MAX, POLL_DEFAULT)
+        // "Remove my keys" was pressed on the website while this TV held keys: the page drops them (said once by the store)
+        if (j.optBoolean("drop_keys", false)) out.put("drop_keys", true)
         val items = j.optJSONArray("items") ?: return out.put("state", "error")
         for (i in items.length() - 1 downTo maxOf(0, items.length() - 5)) {
             val it = items.optJSONObject(i) ?: continue
@@ -151,7 +171,7 @@ object AccountLink {
     fun inbox(kv: Kv): org.json.JSONObject {
         val token = token(kv) ?: return org.json.JSONObject().put("state", "unlinked")
         val r = try {
-            val c = java.net.URL("$STUDIO/v1/setup/inbox").openConnection() as java.net.HttpURLConnection
+            val c = java.net.URL("${studio()}/v1/setup/inbox").openConnection() as java.net.HttpURLConnection
             try {
                 c.instanceFollowRedirects = false
                 c.connectTimeout = 10000
@@ -175,6 +195,79 @@ object AccountLink {
             } finally { c.disconnect() }
         } catch (e: Exception) { org.json.JSONObject().put("state", "error") }
         answered(kv, token, r)
+        return r
+    }
+
+    // ---- The pool (lane C, 28 Nov 2026): AstralPool Connect 10 through the account ----
+    // POST <Studio>/v1/setup/pool with the link as a Bearer token: the server opens the pool's approval code (locked in the
+    // account), asks ConnectMyPool and answers with the readings only. Same rules as the inbox: Studio's own https address,
+    // no redirects, no cookies, at most 16 KB read. An action is {kind: pump|heater|light, dev, value}; nothing else is sent.
+    private const val POOL_MAX = 16 * 1024
+    private val POOL_KINDS = setOf("pump", "heater", "light")
+    private val POOL_ID = Regex("^[a-z0-9]{1,24}$")
+
+    /** The body sent for [arg] (the page's JSON, or "" for the readings), or null when the page asked for something else. */
+    fun poolBody(arg: String?): org.json.JSONObject? {
+        val out = org.json.JSONObject()
+        if (arg.isNullOrBlank()) return out
+        val j = try { org.json.JSONObject(arg) } catch (e: Exception) { return null }
+        val kind = j.optString("kind")
+        if (kind !in POOL_KINDS) return null
+        val dev = j.opt("dev")
+        if (dev !is Number || dev.toInt() !in 0..255) return null
+        val a = org.json.JSONObject().put("kind", kind).put("dev", dev.toInt())
+        val v = j.opt("value")
+        if (v is Number) { if (v.toInt() !in 0..5) return null; a.put("value", v.toInt()) }
+        out.put("action", a)
+        return out
+    }
+
+    /** What the page may see of an answer: the server's own object, or {ok: false, error}; an action's id echoed back. */
+    fun readPool(status: Int, body: String?, id: String?): org.json.JSONObject {
+        val out = when {
+            status == 401 -> org.json.JSONObject().put("ok", false).put("error", "unlinked")
+            status == 429 -> org.json.JSONObject().put("ok", false).put("error", "throttle")
+            status != 200 || body == null || body.length > POOL_MAX -> org.json.JSONObject().put("ok", false).put("error", "error")
+            else -> try { org.json.JSONObject(body) } catch (e: Exception) { org.json.JSONObject().put("ok", false).put("error", "error") }
+        }
+        if (id != null && POOL_ID.matches(id)) out.put("id", id)
+        return out
+    }
+
+    /** Asks once. Blocking: off the main thread. A 401 forgets the link here, the same as the inbox. */
+    fun pool(kv: Kv, arg: String?): org.json.JSONObject {
+        val id = try { if (arg.isNullOrBlank()) null else org.json.JSONObject(arg).optString("id").takeIf { it.isNotEmpty() } } catch (e: Exception) { null }
+        val sent = poolBody(arg) ?: return readPool(400, null, id)
+        val token = token(kv) ?: return readPool(401, null, id)
+        val r = try {
+            val c = java.net.URL(poolUrl()).openConnection() as java.net.HttpURLConnection
+            try {
+                c.instanceFollowRedirects = false
+                c.connectTimeout = 10000
+                c.readTimeout = 30000
+                c.useCaches = false
+                c.requestMethod = "POST"
+                c.doOutput = true
+                c.setRequestProperty("Authorization", "Bearer $token")
+                c.setRequestProperty("Content-Type", "application/json")
+                c.setRequestProperty("Accept", "application/json")
+                c.outputStream.use { it.write(sent.toString().toByteArray()) }
+                val code = c.responseCode
+                val body = if (code == 200) c.inputStream.use { s ->
+                    val buf = java.io.ByteArrayOutputStream()
+                    val b = ByteArray(8192)
+                    while (true) {
+                        val n = s.read(b)
+                        if (n < 0) break
+                        buf.write(b, 0, n)
+                        if (buf.size() > POOL_MAX) break
+                    }
+                    if (buf.size() > POOL_MAX) null else buf.toString("UTF-8")
+                } else null
+                readPool(code, body, id)
+            } finally { c.disconnect() }
+        } catch (e: Exception) { readPool(0, null, id) }
+        if (r.optString("error") == "unlinked" && token(kv) == token) unlink(kv)
         return r
     }
 }

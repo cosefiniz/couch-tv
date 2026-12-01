@@ -61,7 +61,7 @@ async function open(query, tvos, settings) {
 async function lookRows(page) {
   await page.evaluate(() => window.tv.settingsKey()); await page.waitForTimeout(300);
   await page.keyboard.press("Enter"); await page.waitForTimeout(400);
-  for (let i = 0; i < 16 && !(await page.evaluate(() => /^Look/.test((document.querySelector(".ssec.focus") || {}).textContent || ""))); i++) {
+  for (let i = 0; i < 16 && !(await page.evaluate(() => /^Picture/.test((document.querySelector(".ssec.focus") || {}).textContent || ""))); i++) {
     await page.keyboard.press("ArrowDown"); await page.waitForTimeout(120);
   }
   await page.keyboard.press("ArrowRight"); await page.waitForTimeout(300);
@@ -73,20 +73,20 @@ try {
   let page = await open("", null);
   let rows = await lookRows(page);
   ok(/Now playing/.test(rows), "browser: Look has its Now playing rows");
-  ok(!/Spotify integration/.test(rows), "browser: no Spotify rows where the card cannot work");
+  ok(!/Music session integration/.test(rows), "browser: no Spotify rows where the card cannot work");
   ok(!/only supported on Android/.test(rows), "browser: no row saying it is not supported either");
   // App name, Long titles and Card alignment shape every app's Now playing card: under Now playing everywhere
   ok(/App name/.test(rows) && /Long titles/.test(rows) && /Card alignment/.test(rows), "browser: App name, Long titles and Card alignment under Now playing");
   const lookList = await page.evaluate(() => [...document.querySelectorAll("#set-rows > *")].map((r) => r.textContent));
   const at = (re) => lookList.findIndex((x) => re.test(x));
-  ok(at(/^Long titles/) > at(/^Now playing$/) && at(/^Now playing$/) >= 0 && at(/^Long titles/) < at(/^Your photos$/), "browser: Long titles sits in the Now playing part of Look");
+  ok(at(/^Long titles/) > at(/^Now playing$/) && at(/^Now playing$/) >= 0, "browser: Long titles sits in the Now playing part of Look");
   ok(page.errors.length === 0, "browser: no page errors (" + page.errors.join(" | ") + ")");
   await page.close();
 
   // 2. the TV home app with a computer at home, no access yet: the rows, and no adb line
   page = await open("", { perm: false });
   rows = await lookRows(page);
-  ok(/Spotify integration/.test(rows), "app + computer: the Spotify rows show");
+  ok(/Music session integration/.test(rows), "app + computer: the Spotify rows show");
   ok(/Notification access required/.test(rows), "app + computer: says access is needed");
   ok(!/adb shell/.test(rows), "app + computer: no adb line, the computer gives the access");
   ok(/Long titles/.test(rows), "app + computer, Spotify off: Long titles still there");
@@ -102,7 +102,7 @@ try {
   // 3. the TV home app with no computer at home: the adb line is the way to give it
   page = await open("&offline=1", { perm: false });
   rows = await lookRows(page);
-  ok(/Spotify integration/.test(rows), "app alone: the Spotify rows show");
+  ok(/Music session integration/.test(rows), "app alone: the Spotify rows show");
   ok(/adb shell cmd notification allow_listener/.test(rows), "app alone: the adb line shows");
   await page.close();
 

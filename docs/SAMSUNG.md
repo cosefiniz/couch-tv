@@ -44,7 +44,11 @@ What each TV prompt means, in order:
 3. **Restart**: hold power about 5 seconds until the TV goes off and on (on a Frame a short press
    is only Art Mode).
 4. **The Samsung account page** in the computer's browser: sign in, and agree or allow if Samsung
-   asks. It makes a certificate for this TV only.
+   asks. It makes a certificate for this TV only. Samsung can put pages in between: a code sent by
+   email, new terms (the optional boxes can stay empty, then Agree) or a reminder to change the
+   password (Skip for now). The sign-in is done only when the browser shows "Signed in. You can
+   close this tab" (`localhost:4794/signin/callback`). Stopping on one of those pages looks like a
+   finished sign-in, but the installer waits 5 minutes and then stops with "No sign-in arrived".
 5. **"Allow Couch TV bridge to connect?"** only appears later, if a bridge is set up (step 5 below).
 
 **"No TV was found" or "The TV is not ready yet".** The first reason is the TV being off or asleep: switch
@@ -366,6 +370,48 @@ Sky remote talks to the box as usual, and Back on the Samsung remote returns to 
 the TV off and on comes back to couch-tv when Autorun Last App is on, because couch-tv is still the
 last app. Without `sky_hdmi` there is no tile. Tested on a 2023 CU8500 (Tizen 9.0) with a Sky Q Mini
 on HDMI 2, reported by philehaynes.
+
+## A games console (or anything else) on an HDMI input
+
+`home.inputs` (or this TV's own `tvs[].inputs`, docs/CONFIG.md) gives the input its own tile with
+its own name and icon, then rebuild and reinstall the app:
+
+```json
+"home": { "inputs": [{ "port": 3, "label": "PlayStation", "icon": "ps5" }] }
+```
+
+OK shows that input full screen in front of couch-tv, the same way as the Sky tile, and Back on the
+Samsung remote returns to couch-tv. It needs no bridge. The tile sits at the end of the dock until
+it is moved (hold OK). Tested on a 2024 Crystal UHD (UA55DU7000, Tizen 9.0, app only) with a
+PlayStation on HDMI 3, 28 November 2026.
+
+## Your own name for an app
+
+`"app_names"` in the TV's entry renames an app's tile, for a household that knows it by another
+name. Then rebuild and reinstall the app:
+
+```json
+{ "id": "lounge", "name": "Lounge", "kind": "samsung", "ip": "<tv address>",
+  "app_names": { "com.netflix.ninja": "Movies" } }
+```
+
+The key is the app's package in `bridge/apps.py`.
+
+## App pictures
+
+The TV hands couch-tv no other app's icon file, and a 2025 QN90F (Tizen 9.0) answers neither the
+remote channel's app list (`ed.installedApp.get`) nor its icon call (`ed.apps.icon`), so the icons
+can't come from the TV. An app couch-tv has no logo for gets one from the bridge
+(`/api/tizen/icon?name=<the app's name on the TV>`, `bridge/appicons.py`): it looks the name up in
+Apple's public app search, takes only an app whose name is the same or starts with it ("Perplexity"
+for "Perplexity - Ask Anything"), or, for a name of two words or more, has it inside ("Xstream Play"
+in "Airtel Xstream Play"), also tries the name without a store tagline ("ZEE5" for "ZEE5 - Movies,
+Shows, ..."; the tile shows that shorter name too), and keeps the picture in `data/app-icons/`. A
+name not found is asked again after a week, and its tile shows the app's name. For an app the
+look-up can't find (Samsung's own Workspace is on no app store), put a picture of your own in
+`samsung/my-logos/` named after the app's name as the TV shows it (`Workspace.png`), its Tizen app id
+or package id, then rebuild and reinstall the app. Without a bridge the tile tries the TV's own icon
+file.
 
 ## Turning it on
 

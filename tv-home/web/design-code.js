@@ -166,16 +166,371 @@
       var ssid = typeof h.wifi.name === "string" ? h.wifi.name.replace(/[\u0000-\u001f\u007f]/g, "") : "", pw = h.wifi.password;
       if (ssid.trim() && ssid.length <= 32 && typeof pw === "string" && pw.length <= 63 && !/[\u0000-\u001f\u007f]/.test(pw)) out.wifi = { name: ssid, password: pw };
     }
+    // the rest of the home's details, the keys this TV may use, the photo album links (Phase 2 shared base, server/lib/home-v2.mjs).
+    // The pack stays v 1 with these as extra fields (a TV already released reads the v 1 parts and ignores them); found by being there.
+    if (h.details !== undefined || h.keys !== undefined || h.photos !== undefined || Array.isArray(h.keysHeld)) readV2(h, out);
     return out;
   }
+  // ---- pack v2 ----
+  // details: note, lists, guide, guest, stay, cal, screen, commute, places (by widget id), bins, watch, rooms, smart, card. Each part
+  // is checked here again (the answer is untrusted); anything wrong is left out. keys: only the kinds we know, each a flat object
+  // of short words. photos: albums of https links to our store's signed photos, at most 50, with the day each was taken.
+  var KEY_KINDS = ["ha", "ai", "hue", "airtouch", "pool"], PHOTOS_TV_MAX = 50;
+  var V2 = { note: 280, from: 24, listName: 24, item: 60, gTitle: 30, gText: 240, guest: 38, url: 2000 };
+  function oneLine(v, n) { return typeof v === "string" ? v.replace(/[\u0000-\u001f\u007f\u2028\u2029<>]+/g, " ").replace(/\s+/g, " ").trim().slice(0, n) : ""; }
+  function manyLines(v, n) {
+    if (typeof v !== "string") return "";
+    var ls = v.replace(/\r\n?/g, "\n").split("\n").map(function (l) { return oneLine(l, n); });
+    while (ls.length && !ls[ls.length - 1]) ls.pop();
+    while (ls.length && !ls[0]) ls.shift();
+    return ls.slice(0, 6).join("\n").slice(0, n);
+  }
+  function httpsUrl(u) {
+    u = typeof u === "string" ? u.trim() : "";
+    if (!u || u.length > V2.url || /\s/.test(u)) return "";
+    var m = /^https:\/\/([^/?#]+)(?:[/?#]|$)/i.exec(u);
+    return m && m[1].indexOf("@") < 0 && /^[a-z0-9.-]+(:\d{1,5})?$/i.test(m[1]) ? u : "";
+  }
+  function plainObj(v) { return v && typeof v === "object" && !Array.isArray(v); }
+  function placeOk(t) {
+    if (!plainObj(t)) return null;
+    var name = cleanWords(t.name, 40);
+    return name && num(t.lat, -90, 90) && num(t.lon, -180, 180) ? { name: name, lat: round2(t.lat), lon: round2(t.lon) } : null;
+  }
+  var WID = /^[A-Za-z0-9_-]{1,40}$/, ENT = /^[a-z_]+\.[a-z0-9_]+$/, DAYKEY = /^\d{4}-\d{2}-\d{2}$/;
+  function readDetails(d) {
+    var o = {};
+    if (!plainObj(d)) return o;
+    if (plainObj(d.note)) { var nt = manyLines(d.note.text, V2.note); if (nt) o.note = { text: nt, from: oneLine(d.note.from, V2.from), at: 0 }; }
+    if (Array.isArray(d.lists)) {
+      var ls = d.lists.slice(0, 3).map(function (l) {
+        if (!plainObj(l)) return null;
+        var name = oneLine(l.name, V2.listName);
+        if (!name) return null;
+        return { name: name, items: (Array.isArray(l.items) ? l.items : []).map(function (it) { var t = plainObj(it) ? oneLine(it.t, V2.item) : ""; return t ? { t: t, done: it.done === true } : null; }).filter(Boolean).slice(0, 40) };
+      }).filter(Boolean);
+      if (ls.length) o.lists = ls;
+    }
+    if (Array.isArray(d.guide)) {
+      var gs = d.guide.slice(0, 8).map(function (g) { var t = plainObj(g) ? oneLine(g.title, V2.gTitle) : ""; return t ? { title: t, text: manyLines(g.text, V2.gText) } : null; }).filter(Boolean);
+      if (gs.length) o.guide = gs;
+    }
+    if (plainObj(d.guest)) { var gn = oneLine(d.guest.name, V2.guest).replace(/[:/@]/g, " ").replace(/\s+/g, " ").trim(); if (gn) o.guest = { name: gn, at: 0 }; }
+    var st = {};
+    if (plainObj(d.stay)) {
+      var su = httpsUrl(d.stay.url);
+      if (su) st.url = su;
+      if (typeof d.stay.checkin === "string" && /^1[2-8]:00$/.test(d.stay.checkin)) st.checkin = d.stay.checkin;
+      if (typeof d.stay.checkout === "string" && /^(08|09|10|11|12):00$/.test(d.stay.checkout)) st.checkout = d.stay.checkout;
+      if (plainObj(d.stay.names)) {
+        var names = {}, any = false;
+        Object.keys(d.stay.names).filter(function (k) { return DAYKEY.test(k); }).sort().slice(-40).forEach(function (k) { var n = oneLine(d.stay.names[k], 30).split(" ")[0]; if (n && n.length >= 2 && /^[^:/@]+$/.test(n)) { names[k] = n; any = true; } });
+        if (any) st.names = names;
+      }
+    }
+    if (Object.keys(st).length) o.stay = st;
+    if (plainObj(d.cal)) { var cu = httpsUrl(d.cal.url); if (cu) o.cal = { url: cu }; }
+    if (plainObj(d.screen) && [30, 60, 90, 120, 180, 240].indexOf(d.screen.goal) >= 0) o.screen = { goal: d.screen.goal };
+    if (plainObj(d.commute)) { var c = {}, to = placeOk(d.commute.to), fr = placeOk(d.commute.from); if (to) c.to = to; if (fr) c.from = fr; if (to || fr) o.commute = c; }
+    if (plainObj(d.places)) {
+      var pl = {}, pn = 0;
+      Object.keys(d.places).slice(0, 24).forEach(function (id) { var p = WID.test(id) ? placeOk(d.places[id]) : null; if (p) { pl[id] = p; pn++; } });
+      if (pn) o.places = pl;
+    }
+    if (plainObj(d.bins)) {
+      var b = {}, bn = 0;
+      if (typeof d.bins.weekday === "string" && /^(none|[0-6])$/.test(d.bins.weekday)) { b.weekday = d.bins.weekday; bn++; }
+      if (d.bins.alt === true) { b.alt = true; bn++; }
+      if (d.bins.thisweek === "a" || d.bins.thisweek === "b") { b.thisweek = d.bins.thisweek; bn++; }
+      ["bin_a", "bin_b"].forEach(function (k) { var n = oneLine(d.bins[k], 20); if (n) { b[k] = n; bn++; } });
+      ["lid_a", "lid_b"].forEach(function (k) { if (typeof d.bins[k] === "string" && /^#[0-9a-f]{6}$/i.test(d.bins[k])) { b[k] = d.bins[k].toLowerCase(); bn++; } });
+      if (bn) o.bins = b;
+    }
+    if (plainObj(d.watch) && plainObj(d.watch.whose)) {
+      var w = {}, wn = 0;
+      Object.keys(d.watch.whose).slice(0, 24).forEach(function (id) { var v = d.watch.whose[id]; if (WID.test(id) && (v === "all" || (typeof v === "string" && /^p_[a-z0-9]{6,12}$/.test(v)))) { w[id] = v; wn++; } });
+      if (wn) o.watch = { whose: w };
+    }
+    // the Now playing card on or off, from the account (lane D, 28 Nov 2026)
+    if (plainObj(d.watch) && typeof d.watch.now_playing === "boolean") {
+      o.watch = o.watch || {};
+      o.watch.now_playing = d.watch.now_playing;
+    }
+    if (plainObj(d.rooms)) {
+      var rooms = {}, rn = 0;
+      Object.keys(d.rooms).slice(0, 10).forEach(function (tv) {
+        var r = d.rooms[tv];
+        if (!plainObj(r) || !/^[0-9a-f-]{36}$/.test(tv)) return;
+        var one = { label: oneLine(r.label, 30) };
+        ["climate", "speakers", "zones", "lights"].forEach(function (k) {
+          if (Array.isArray(r[k])) { var l = r[k].filter(function (e) { return typeof e === "string" && e.length <= 80 && (k === "zones" ? /^[A-Za-z0-9_.:-]{1,40}$/.test(e) : ENT.test(e) || (k === "speakers" && AIRPLAY_ID.test(e))); }).slice(0, 16); if (l.length) one[k] = l; }
+        });
+        rooms[tv] = one; rn++;
+      });
+      if (rn) o.rooms = rooms;
+    }
+    if (plainObj(d.smart) && plainObj(d.smart.picks)) {
+      var pk = {}, kn = 0;
+      Object.keys(d.smart.picks).slice(0, 24).forEach(function (id) {
+        var l = Array.isArray(d.smart.picks[id]) ? d.smart.picks[id].filter(function (e) { return typeof e === "string" && e.length <= 80 && (ENT.test(e) || AIRPLAY_ID.test(e)); }).slice(0, 16) : [];
+        if (WID.test(id) && l.length) { pk[id] = l; kn++; }
+      });
+      if (kn) o.smart = { picks: pk };
+    }
+    // On this day on this TV: false when the account chose other TVs for it (the server says yes or no per TV, never the list)
+    if (plainObj(d.photos) && typeof d.photos.on_this_day === "boolean") o.photos = { on_this_day: d.photos.on_this_day };
+    if (plainObj(d.show)) {
+      var shw = {}, shn = 0;
+      Object.keys(d.show).slice(0, 24).forEach(function (id) {
+        var x = d.show[id], r = {};
+        if (!WID.test(id) || !plainObj(x)) return;
+        if (Array.isArray(x.who)) { var ws2 = x.who.filter(function (p) { return typeof p === "string" && /^p_[a-z0-9]{6,12}$/.test(p); }).slice(0, 8); if (ws2.length) r.who = ws2; }
+        if (typeof x.list === "string" && oneLine(x.list, V2.listName)) r.list = oneLine(x.list, V2.listName);
+        if (Array.isArray(x.sections)) { var ss = x.sections.map(function (t) { return oneLine(t, V2.gTitle); }).filter(Boolean).slice(0, 8); if (ss.length) r.sections = ss; }
+        if (typeof x.live === "string" && oneLine(x.live, 60)) r.live = oneLine(x.live, 60);
+        if (x.calendars === "main" || x.calendars === "bookings") r.calendars = x.calendars;
+        if (Object.keys(r).length) { shw[id] = r; shn++; }
+      });
+      if (shn) o.show = shw;
+    }
+    // which picked thing is which part of a pool widget (lane C): entity ids of the right kind only
+    if (plainObj(d.smart) && plainObj(d.smart.roles)) {
+      var RR = { water: /^sensor\.[a-z0-9_]{1,64}$/, chlor: /^sensor\.[a-z0-9_]{1,64}$/, pump: /^(switch|fan)\.[a-z0-9_]{1,64}$/, heater: /^(switch|climate|water_heater)\.[a-z0-9_]{1,64}$/, light: /^(light|switch)\.[a-z0-9_]{1,64}$/ };
+      var ro = {}, rn2 = 0;
+      Object.keys(d.smart.roles).slice(0, 24).forEach(function (id) {
+        var r = d.smart.roles[id], one = {}, n1 = 0;
+        if (!WID.test(id) || !plainObj(r)) return;
+        Object.keys(RR).forEach(function (k) { if (typeof r[k] === "string" && RR[k].test(r[k])) { one[k] = r[k]; n1++; } });
+        if (n1) { ro[id] = one; rn2++; }
+      });
+      if (rn2) { o.smart = o.smart || {}; o.smart.roles = ro; }
+    }
+    if (plainObj(d.card)) { var cd = typeof d.card.url === "string" && d.card.url.length <= V2.url && /^https?:\/\/[A-Za-z0-9.:-]+(\/[^\s]*)?$/.test(d.card.url.trim()) ? d.card.url.trim() : ""; if (cd) o.card = { url: cd }; }
+    return o;
+  }
+  // an AirPlay 2 speaker by its own name (lane C; server/lib/home-v2.mjs AIRPLAY_ID)
+  var AIRPLAY_ID = /^airplay:[A-Za-z0-9 ._'()&-]{1,60}$/;
+  function readKeys(k) {
+    var o = {};
+    if (!plainObj(k)) return o;
+    KEY_KINDS.forEach(function (kind) {
+      var v = k[kind];
+      if (!plainObj(v)) return;
+      var rec = {}, secret = kind === "ha" ? "token" : "key", sv = typeof v[secret] === "string" ? v[secret] : "";
+      if (sv.length < 8 || sv.length > 2000 || /[\u0000-\u001f\u007f\s]/.test(sv)) return;
+      rec[secret] = sv;
+      ["url", "base"].forEach(function (f) { if (typeof v[f] === "string" && /^https?:\/\/[A-Za-z0-9.:-]+(\/[^\s?#]*)?$/.test(v[f]) && v[f].length <= V2.url) rec[f] = v[f]; });
+      ["provider", "model", "brand"].forEach(function (f) { if (typeof v[f] === "string" && /^[A-Za-z0-9 ._:\/-]{1,120}$/.test(v[f])) rec[f] = v[f]; });
+      o[kind] = rec;
+    });
+    return o;
+  }
+  // the photo links: only https, only our store's private photo path, flattened to one list in album order, at most 50
+  // only the store's own file host: a Supabase project address, or the host of this TV's design store
+  function photoHostOk(u) {
+    var m = /^https:\/\/([a-z0-9.-]+)\//i.exec(u), h = m ? m[1].toLowerCase() : "", sb = "";
+    try { sb = (/^https:\/\/([a-z0-9.-]+)/i.exec(base()) || [])[1] || ""; } catch (e) {}
+    return !!h && (/^[a-z0-9-]+\.supabase\.co$/.test(h) || (!!sb && h === sb.toLowerCase()));
+  }
+  function readPhotos(p) {
+    var out = [];
+    if (!plainObj(p) || !Array.isArray(p.albums)) return out;
+    p.albums.forEach(function (a) {
+      if (!plainObj(a) || !Array.isArray(a.photos)) return;
+      a.photos.forEach(function (ph) {
+        if (out.length >= PHOTOS_TV_MAX || !plainObj(ph) || typeof ph.id !== "string" || !/^[0-9a-f]{24}$/.test(ph.id)) return;
+        if (typeof ph.url !== "string" || ph.url.length > 1500 || !photoHostOk(ph.url) || !/^https:\/\/[a-z0-9.-]+\/storage\/v1\/object\/sign\/tvd-photos\/[0-9a-f-]{36}\/[0-9a-f]{24}\.jpg\?token=[A-Za-z0-9._-]+$/i.test(ph.url)) return;
+        out.push({ id: ph.id, url: ph.url, taken: typeof ph.taken === "string" && DAYKEY.test(ph.taken) ? ph.taken : "", album: oneLine(a.name, 40) });
+      });
+    });
+    return out;
+  }
+  function readV2(h, out) {
+    if (plainObj(h.details)) out.details = readDetails(h.details);
+    if (plainObj(h.keys)) out.keys = readKeys(h.keys);
+    else if (Array.isArray(h.keysHeld)) out.keys = {};   // the pack had keys; they wait in the private store (takeHeldKeys)
+    if (plainObj(h.photos)) out.photos = readPhotos(h.photos);
+  }
+  // sorted-key JSON, so two records compare by what they hold, not the order they were written in
+  function stable(v) {
+    if (Array.isArray(v)) return "[" + v.map(stable).join(",") + "]";
+    if (v && typeof v === "object") return "{" + Object.keys(v).sort().map(function (k) { return JSON.stringify(k) + ":" + stable(v[k]); }).join(",") + "}";
+    return JSON.stringify(v === undefined ? null : v);
+  }
+  // At home fields the details fill (athome.js keeps them): the account's value shows while the TV still holds exactly what the account
+  // last put there (or nothing); something changed on the TV is the TV's own and an account change leaves it alone.
+  var AH_FIELDS = ["note", "lists", "guide", "guest", "stay", "cal", "screen"];
+  function ahWanted(d) {
+    var w = {};
+    AH_FIELDS.forEach(function (f) { if (d[f] !== undefined) w[f] = d[f]; });
+    return w;
+  }
+  // Works out what a v2 pack changes on this TV, touching nothing:
+  //   ah     { field: value | null } to put into At home (null takes the field out)
+  //   keys   { kind: record | null } to hold (null: drop what the account gave)
+  //   photos { add: [{ pid, url, taken }], update: [{ pid, id, url }], remove: [local ids] } for the photo list; the day each photo was taken
+  //          (On this day) is kept in the account record's photoMap by photo id, never by link
+  // now: { ah: the At home record, photos: the TV's photo list, account: what the last pack left }; pack: readHome's answer
+  function planV2(now, pack, wipe) {
+    var acc = now.account && typeof now.account === "object" ? now.account : {};
+    var ahNow = plainObj(now.ah) ? now.ah : {}, applied = plainObj(acc.ahApplied) ? acc.ahApplied : {}, given = Array.isArray(acc.keysGiven) ? acc.keysGiven : [];
+    var photosNow = Array.isArray(now.photos) ? now.photos : [];
+    var plan = { ah: {}, keys: {}, photos: { add: [], update: [], remove: [] }, next: { details: wipe ? null : (pack.details || acc.details || null), ahApplied: {}, keysGiven: given.slice(), photoMap: {} } };
+    var d = wipe ? {} : pack.details, want = d ? ahWanted(d) : null;
+    if (want || wipe) {
+      AH_FIELDS.forEach(function (f) {
+        var w = want ? want[f] : undefined, cur = ahNow[f], prev = applied[f];
+        var mine = cur === undefined || (prev !== undefined && stable(cur) === prev);
+        if (mine) {
+          if (w === undefined) { if (cur !== undefined) plan.ah[f] = null; }
+          else { if (cur === undefined || stable(cur) !== stable(w)) plan.ah[f] = w; plan.next.ahApplied[f] = stable(w); }
+        } else if (prev !== undefined) plan.next.ahApplied[f] = prev;
+      });
+    } else plan.next.ahApplied = applied;
+    // keys: present in the pack = hold these, drop any kind given before and not given now; absent = leave as is
+    if (wipe) { given.forEach(function (k) { plan.keys[k] = null; }); plan.next.keysGiven = []; }
+    else if (pack.keys) {
+      var now2 = Object.keys(pack.keys);
+      now2.forEach(function (k) { plan.keys[k] = pack.keys[k]; });
+      given.forEach(function (k) { if (!pack.keys[k]) plan.keys[k] = null; });
+      plan.next.keysGiven = now2;
+    }
+    // photos. The account's photos are copied into this TV's own store on arrival (app.js fetchAccountPhoto), so they keep showing when
+    // the link runs out. acc.photoMap says which local photo is which account photo: { photoId: { id: localId, day } }. A local photo
+    // that is in that map is the account's; the rest are this TV's own and keep their slots.
+    var map = plainObj(acc.photoMap) ? acc.photoMap : {}, byLocal = {}, accLocal = {};
+    photosNow.forEach(function (p) { if (p && typeof p.id === "string") byLocal[p.id] = p; });
+    Object.keys(map).forEach(function (pid) { if (map[pid] && typeof map[pid].id === "string") accLocal[map[pid].id] = pid; });
+    var ownCount = photosNow.filter(function (p) { return p && !accLocal[p.id]; }).length, nextMap = {};
+    if (wipe) Object.keys(accLocal).forEach(function (id) { if (byLocal[id]) plan.photos.remove.push(id); });
+    else if (pack.photos) {
+      var room = Math.max(0, PHOTOS_TV_MAX - ownCount), wantPid = {};
+      pack.photos.forEach(function (ph) {
+        var m = map[ph.id];
+        wantPid[ph.id] = true;
+        if (m && byLocal[m.id]) {
+          nextMap[ph.id] = { id: m.id, day: ph.taken || m.day || "" };
+          // an entry that is still a link (no file store on this TV) takes the fresh link
+          if (!byLocal[m.id].file && !/^idb:/.test(byLocal[m.id].url || "") && byLocal[m.id].url !== ph.url) plan.photos.update.push({ pid: ph.id, id: m.id, url: ph.url });
+        } else if (room > 0) { room--; plan.photos.add.push({ pid: ph.id, url: ph.url, taken: ph.taken }); }
+      });
+      Object.keys(map).forEach(function (pid) { if (!wantPid[pid] && map[pid] && byLocal[map[pid].id]) plan.photos.remove.push(map[pid].id); });
+      plan.next.photoMap = nextMap;
+    } else plan.next.photoMap = map;
+    return plan;
+  }
+  // a widget's own place (Phase 2): the account's, by widget id, or null (the widget then uses the home's town)
+  function placeOf(account, widgetId) {
+    var d = account && account.details, p = d && d.places && typeof widgetId === "string" ? d.places[widgetId] : null;
+    return p ? placeOk(p) : null;
+  }
+  // ---- the account's details onto each widget's own settings (Phase 2), worked out without touching anything ----
+  // list: the widgets on the design now [{ key: "<id>|<kind>", id: "<id>" or "<stack id>/<place>", kind, fields: [the setting keys the widget has] }]
+  // ws: what this TV keeps now (ST.widgets). The account's value goes in when it is new (or the TV holds nothing there, or still holds exactly
+  // what the account put there); a value changed on this TV stays until the account's value changes. account.wsApplied remembers, per widget
+  // and setting, the account value last seen (a) and what was written (s). Answers { sets: [{ key, field, value | null }], next }.
+  // "thisweek" (bins) is not a setting of its own: the app turns it into the count the bins keep, once per change in the account.
+  var WS_PLACE_KINDS = ["weather", "bigtemp", "hourly", "rain", "uv", "air", "surf", "sun", "week", "solar"], WS_WATCH_KINDS = ["keep", "keeprow", "picks", "upnext"];
+  function widgetWants(d, e) {
+    var w = {}, id = String(e.id).replace("/", "_"), has = function (f) { return !e.fields || e.fields.indexOf(f) >= 0; }, p;
+    if (!d) return w;
+    if (WS_PLACE_KINDS.indexOf(e.kind) >= 0 && d.places && (p = placeOk(d.places[id]))) {
+      var pv = { name: p.name, lat: p.lat, lon: p.lon, timezone: "auto" };
+      if (e.kind === "surf") { if (has("place")) w.place = pv; } else if (has("town")) w.town = pv;
+    }
+    if (e.kind === "commute" && d.commute) {
+      if (d.commute.from && has("from")) w.from = { name: d.commute.from.name, lat: d.commute.from.lat, lon: d.commute.from.lon, timezone: "auto" };
+      if (d.commute.to && has("to")) w.to = { name: d.commute.to.name, lat: d.commute.to.lat, lon: d.commute.to.lon, timezone: "auto" };
+    }
+    if (e.kind === "bins" && d.bins) {
+      var b = d.bins;
+      if (b.weekday !== undefined && has("weekday")) w.weekday = b.weekday === "none" ? "none" : +b.weekday;
+      if (b.alt !== undefined && has("alt")) w.alt = b.alt === true;
+      ["bin_a", "bin_b", "lid_a", "lid_b"].forEach(function (f) { if (b[f] !== undefined && has(f)) w[f] = b[f]; });
+      if (b.alt === true && b.thisweek && has("thisweek")) w.thisweek = b.thisweek;
+    }
+    if (WS_WATCH_KINDS.indexOf(e.kind) >= 0 && has("person") && d.watch && d.watch.whose) {
+      var wh = d.watch.whose[id];
+      if (wh && wh !== "all") w.person = wh;
+    }
+    // smart home: the devices the account picked for this widget (details.smart.picks, by widget id) onto the widget's own device setting
+    var pk = d.smart && d.smart.picks && Array.isArray(d.smart.picks[id]) ? d.smart.picks[id] : null;
+    if (pk && pk.length) {
+      var by = function (doms) { return pk.filter(function (x) { return typeof x === "string" && doms.indexOf(x.split(".")[0]) >= 0; }); };
+      var one = function (doms) { return by(doms)[0]; };
+      if (e.kind === "aircon" && has("entity") && one(["climate"])) w.entity = one(["climate"]);
+      else if (e.kind === "controls" && has("switches") && by(["light", "switch", "fan", "cover"]).length) w.switches = by(["light", "switch", "fan", "cover"]);
+      else if (e.kind === "camera" && has("cam") && one(["camera"])) w.cam = one(["camera"]);
+      else if (e.kind === "sensor" && has("reading") && one(["sensor"])) w.reading = one(["sensor"]);
+      else if (e.kind === "speakers" && has("players") && by(["media_player"]).length) w.players = by(["media_player"]);
+      else if (e.kind === "scenes" && has("scenes") && by(["scene", "script"]).length) w.scenes = by(["scene", "script"]);
+    }
+    // what a widget shows (details.show, by widget id): who (people), list, parts of the guide, the live number, which calendars
+    var sh = d.show && d.show[id];
+    if (sh && typeof sh === "object") {
+      if (e.kind === "people" && has("who") && Array.isArray(sh.who) && sh.who.length) w.who = sh.who;
+      if (e.kind === "list" && has("list") && typeof sh.list === "string" && sh.list) w.list = sh.list;
+      if (e.kind === "guide" && has("sections") && Array.isArray(sh.sections) && sh.sections.length) w.sections = sh.sections;
+      if (e.kind === "card" && has("live") && typeof sh.live === "string" && sh.live) w.live = sh.live;
+      if (e.kind === "agenda" && has("calendars") && (sh.calendars === "main" || sh.calendars === "bookings")) w.calendars = sh.calendars;
+    }
+    return w;
+  }
+  function planWidgets(account, list, ws) {
+    var d = account && account.details || null, applied = account && account.wsApplied && typeof account.wsApplied === "object" ? account.wsApplied : {}, now = ws && typeof ws === "object" ? ws : {};
+    var out = { sets: [], next: {} };
+    var inList = {};
+    (Array.isArray(list) ? list : []).forEach(function (e) {
+      if (!e || typeof e.key !== "string" || typeof e.id !== "string" || typeof e.kind !== "string" || inList[e.key]) return;
+      inList[e.key] = true;
+      var want = widgetWants(d, e), rec = applied[e.key] || {}, cur = now[e.key] || {}, nx = {};
+      var fields = Object.keys(want); Object.keys(rec).forEach(function (f) { if (fields.indexOf(f) < 0) fields.push(f); });
+      fields.forEach(function (f) {
+        var w = want[f], r = rec[f], c = f === "thisweek" ? undefined : cur[f];
+        if (w !== undefined) {
+          var sig = stable(w);
+          if (f === "thisweek") { if (!r || r.a !== sig) out.sets.push({ key: e.key, field: f, value: w }); nx[f] = { a: sig, s: sig }; return; }
+          var mine = c === undefined || (r && stable(c) === r.s);
+          if (!r || r.a !== sig || mine) { if (c === undefined || stable(c) !== sig) out.sets.push({ key: e.key, field: f, value: w }); nx[f] = { a: sig, s: sig }; }
+          else nx[f] = { a: sig, s: r.s };
+        } else if (r && f !== "thisweek") {
+          // the account no longer has a value: what it put there goes, a change made on this TV stays
+          if (c !== undefined && stable(c) === r.s) out.sets.push({ key: e.key, field: f, value: null });
+        }
+      });
+      if (Object.keys(nx).length) out.next[e.key] = nx;
+    });
+    // widgets not on the design now keep what was remembered (they may come back)
+    Object.keys(applied).forEach(function (k) { if (!inList[k]) out.next[k] = applied[k]; });
+    return out;
+  }
+  // one of the account's detail parts, or null
+  function detail(account, key) { var d = account && account.details; return d && d[key] !== undefined ? d[key] : null; }
   // held until app.js takes it (takeHome), as one record; a pack older than one already held is dropped
   function holdHome(h) {
     if (!h) return false;
     var old = takeHome(true);
     if (old && old.rev > h.rev) return false;
-    var rec = JSON.stringify(h);
+    // the keys never wait in page storage: they go straight to the launcher's private store (held with the pack there), or are dropped
+    var keys = h.keys, held = h;
+    if (keys !== undefined) { held = {}; Object.keys(h).forEach(function (k) { if (k !== "keys") held[k] = h[k]; }); held.keysHeld = Object.keys(keys); if (!holdKeys(keys)) held.keysHeld = []; }
+    var rec = JSON.stringify(held);
     store(HOME_KEY, rec);
     return store(HOME_KEY) === rec;
+  }
+  var HELD_KEYS = "tvhome.home.keys.held";
+  function holdKeys(keys) {
+    var T = window.TVOS;
+    if (!T || !T.keepPrivate) return Object.keys(keys).length === 0;   // no private store on this TV: no key is kept
+    try { T.keepPrivate(HELD_KEYS, JSON.stringify(keys)); return true; } catch (e) { return false; }
+  }
+  // the keys a held pack came with, once (private store only)
+  function takeHeldKeys() {
+    var T = window.TVOS, v = null;
+    try { if (T && T.keptPrivate) v = T.keptPrivate(HELD_KEYS); } catch (e) {}
+    try { if (T && T.keepPrivate) T.keepPrivate(HELD_KEYS, ""); } catch (e) {}
+    try { v = v ? JSON.parse(v) : null; } catch (e) { v = null; }
+    return plainObj(v) ? readKeys(v) : {};
   }
   function takeHome(peek) {
     var raw = store(HOME_KEY), h = null;
@@ -199,6 +554,8 @@
     var people = Array.isArray(now.people) ? now.people.slice() : [], place = now.place || null;
     var next = { rev: pack.rev, at: pack.at || "", people: acc && Array.isArray(acc.people) ? acc.people : [], town: acc && acc.town ? acc.town : null,
       wifi: acc && acc.wifi ? acc.wifi : null };
+    if (acc && acc.smartPending) next.smartPending = true;
+    if (acc && acc.photoPending) next.photoPending = acc.photoPending;
     var placeFromAccount = !!(place && place.src === "account");
     // the guest Wi-Fi on this TV (athome.js keeps it, with no room for a mark) is the account's while it is
     // still exactly what the account sent; changed on the TV, it is the TV's own and a clear leaves it
@@ -209,6 +566,10 @@
       if (placeFromAccount) place = null;
       next.people = []; next.town = null; next.wifi = null;
       var out = { people: people, place: place, account: next };
+      // what the account gave beyond people, town and Wi-Fi goes too: the details it put in At home, its keys, its photos
+      var wp = planV2(now, {}, true);
+      next.details = null; next.ahApplied = wp.next.ahApplied; next.keysGiven = []; next.photoMap = {}; if (acc && acc.wsApplied) next.wsApplied = acc.wsApplied;
+      out.ah = wp.ah; out.keys = wp.keys; out.photos = wp.photos;
       if (wifiFromAccount) out.wifi = null;
       return out;
     }
@@ -229,7 +590,15 @@
       place = { name: pack.town.name, area: "", lat: pack.town.lat, lon: pack.town.lon, timezone: "auto", src: "account" };
       next.town = pack.town;
     }
+    // pack v2: the details, keys and photo links (kept in the record; the plan says what to put where)
+    var v2 = null;
+    if (pack.details || pack.keys || pack.photos) {
+      v2 = planV2(now, pack, false);
+      next.details = v2.next.details; next.ahApplied = v2.next.ahApplied; next.keysGiven = v2.next.keysGiven; next.photoMap = v2.next.photoMap;
+      if (acc && acc.wsApplied) next.wsApplied = acc.wsApplied;
+    } else if (acc) { if (acc.details) next.details = acc.details; if (acc.ahApplied) next.ahApplied = acc.ahApplied; if (acc.keysGiven) next.keysGiven = acc.keysGiven; if (acc.photoMap) next.photoMap = acc.photoMap; if (acc.wsApplied) next.wsApplied = acc.wsApplied; }
     var res = { people: people, place: place, account: next };
+    if (v2) { res.ah = v2.ah; res.keys = v2.keys; res.photos = v2.photos; }
     // wifi in the answer only when it changes: an object to keep, null to take away
     if (pack.wifi === null) {
       if (wifiFromAccount) res.wifi = null;
@@ -552,5 +921,5 @@
   window.CouchDesignCode = { base: base, readCode: readCode, checkCode: checkCode, get: get, kept: kept, forget: forget, accept: accept, lockImages: lockImages, mediaSources: mediaSources,
     openInbox: openInbox, takeInbox: takeInbox, tvReport: tvReport, fromSetup: fromSetup, linked: linked, unlink: unlink,
     readInboxAnswer: readInboxAnswer, inboxDelay: inboxDelay, INBOX_WEEK: INBOX_WEEK, INBOX_AWAY: INBOX_AWAY, snapshot: snapshot, holdUndo: holdUndo, undoHeld: undoHeld, undoFresh: undoFresh, undoNew: undoNew, dropUndo: dropUndo,
-    readHome: readHome, takeHome: takeHome, mergeHome: mergeHome, fromAccount: fromAccount, photoOf: photoOf, wifiFromAccount: wifiFromAccount };
+    readHome: readHome, holdHome: holdHome, takeHome: takeHome, takeHeldKeys: takeHeldKeys, readInboxDrop: function (j) { return !!j && typeof j === "object" && j.drop_keys === true; }, mergeHome: mergeHome, stable: stable, planV2: planV2, placeOf: placeOf, detail: detail, planWidgets: planWidgets, fromAccount: fromAccount, photoOf: photoOf, wifiFromAccount: wifiFromAccount };
 })();

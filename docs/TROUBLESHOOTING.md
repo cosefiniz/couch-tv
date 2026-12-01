@@ -91,6 +91,44 @@ app.couchtv.launcher/.MainActivity`, start the app, `appops set app.couchtv.laun
 allow`, then write `enabled_accessibility_services` and `accessibility_enabled 1` again. On that TCL
 a real double press of Home also stays on Google TV; Back twice escapes.
 
+**A brief black screen when waking from standby.** On a TCL with the Google TV launcher installed and
+couch-tv set as the default home, the Home button watch puts up a black overlay when the screen turns
+off, if couch-tv or the Google TV home was in front (a TV that sleeps on HDMI or live TV is not covered). After the screen-on broadcast or the display turning on, the overlay waits at least 1.5 seconds
+for couch-tv to draw or for a window event from another app, such as live TV. Events from the Google
+TV launcher and System UI do not qualify. A doorbell card clears the overlay immediately once the
+screen is on. The overlay has a 6-second timeout from the wake event; a window event on a lit screen also counts as
+the wake, in case the screen-on broadcast and the display callback are both missed.
+
+## Android 14: the home watch switches itself off as soon as you switch it on
+
+Reported on one real TCL (Smart TV Pro, build G08 AU14, Android 14, on-TV app 0.13.19, #368). The
+**Couch TV home watch** switch flipped straight back off, and writing
+`enabled_accessibility_services` over ADB was cleared at once. The TV's log said `Skipping enabling
+service disallowed by device admin policy`, although the TV had no device admin. The cause there was
+Android's restricted settings: `appops get dev.couchtv.ontv ACCESS_RESTRICTED_SETTINGS` answered
+`deny`.
+
+What worked for the reporter, from a computer:
+
+```sh
+adb shell appops set dev.couchtv.ontv ACCESS_RESTRICTED_SETTINGS allow
+adb shell settings get secure enabled_accessibility_services
+```
+
+If the list is empty or `null`, run the next line as it is. If it already names other services, keep
+them and add `dev.couchtv.ontv/.WatchService` after a `:`, so you do not switch them off.
+
+```sh
+adb shell settings put secure enabled_accessibility_services dev.couchtv.ontv/.WatchService
+adb shell settings put secure accessibility_enabled 1
+adb shell cmd package set-home-activity dev.couchtv.ontv/.HomeAlias
+```
+
+On that TV it did not last through a power cut at the wall: the setting went back to `deny`, and the
+commands had to be run again. Some TVs also offer **Allow restricted settings** under Settings, Apps,
+Couch TV, the three dots; this has not been checked on that TCL. couch-tv does not yet do any of this
+by itself.
+
 ## Hisense Google TV: the Google home after every restart or wake
 
 On a Hisense Google TV ("SmartTV 4K", Android 11, board songshan) with the on-TV app (option C), the TV came

@@ -40,7 +40,9 @@ THREE = [row("192.0.2.21", "Lounge TV 2", "ready", "AI PONT"), row("192.0.2.22",
 
 
 class Harness:
-    def __init__(self, rows=None, stub=None, kind="google", slow=0.0, features=None, partial=0.0):
+    def __init__(self, rows=None, stub=None, kind="google", slow=0.0, features=None, partial=0.0, known=None, installed=()):
+        self.installed = installed     # packages the pretend TV already has (an earlier Couch TV)
+        self.known = known or {}       # known-tvs.json as Setup has it (the asleep cards come from it)
         self.partial = partial         # seconds the full scan takes after the TVs' own announcements are in
         self.rows = rows if rows is not None else list(THREE)
         self.stub = stub               # Couch TV Studio's answers, or None for "no account on this Setup"
@@ -73,7 +75,7 @@ class Harness:
             return [dict(r) for r in h.rows]
 
         def make_tv(ip, ident, route="tcp", port=5555, allow_wait_s=45):
-            tv = FakeTv(h.kind)
+            tv = FakeTv(h.kind, installed=h.installed)
             tv.ip = ip
             tv.close = lambda: None
             h.tvs.append(tv)
@@ -111,7 +113,7 @@ class Harness:
             mock.patch.object(server.release, "get", get),
             mock.patch.object(health, "speed_test", lambda tv: {"cls": "c"}),
             mock.patch.object(steps.time, "sleep", lambda s: None),
-            mock.patch.object(server, "_known", lambda: {}),
+            mock.patch.object(server, "_known", lambda: dict(h.known)),
             mock.patch.object(server, "_remember", lambda *a, **k: None),
         ]
         if self.features is not None:
@@ -122,7 +124,7 @@ class Harness:
         server.S.job = {"running": False}
         server.S.link = server.studio.Link()
         server.S.tv_seen = server.finder.Seen()   # what an earlier test's scans found must not show here
-        self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
+        self.httpd = server.Httpd(("127.0.0.1", 0), server.Handler)
         server.S.httpd, server.S.port = self.httpd, self.httpd.server_address[1]
         orig = server.api
 
@@ -148,11 +150,25 @@ def stub_account(name="Sam", design="Couch Original"):
     return {"/v1/setup/who": {"account": {"email": "s***@example.test", "name": name}},
             "/v1/setup/handoff": {"token": "T" * 40, "account": {"email": "s***@example.test", "name": name, "design": design}},
             "/v1/setup/tv": {"tv_id": "tv_abc123", "link": LINK, "code": "CTV1-ABCD", "design": design, "home": None},
-            "/v1/setup/done": {"ok": True}}
+            "/v1/setup/done": {"ok": True},
+            "/v1/setup/device": {"device_code": "d" * 43, "user_code": "ABCD-EFGH", "interval": 2,
+                                 "verify": "https://couchtv.joshuaseage.com/link-setup"},
+            "/v1/setup/device/poll": {"token": "T" * 40, "account": {"email": "s***@example.test", "name": name, "design": design}}}
+
+
+_SHARED = []
 
 
 def chromium():
-    """A browser for the tests, or None. Uses Playwright's own copy."""
+    """A browser for the tests, or None. Uses Playwright's own copy. One per process: test_ui and test_live_ui
+    both ask at import, and a second sync_playwright().start() in the same thread dies with "Sync API inside the
+    asyncio loop", which is why the Setup tests only failed in a full discover run (28 Nov 2026)."""
+    if not _SHARED:
+        _SHARED.append(_chromium())
+    return _SHARED[0]
+
+
+def _chromium():
     try:
         from playwright.sync_api import sync_playwright
     except ImportError:

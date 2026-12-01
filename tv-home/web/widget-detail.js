@@ -24,7 +24,7 @@
     keep: "keep", keeprow: "keep", upnext: "keep", folder: "folder", nowplaying: "player",
     aircon: "aircon", scenes: "scenes", controls: "controls", camera: "camera", doorbell: "camera",
     card: "cards", news: "news", sports: "sports",
-    picks: "setup", queue: "setup", speakers: "setup", energy: "setup", sensor: "setup", battery: "setup",
+    picks: "setup", speakers: "setup", energy: "setup", sensor: "setup", battery: "setup",
     note: "note", list: "list", stocks: "setup", commute: "setup", wifi: "wifi", guide: "guide", screentime: "screentime"
   };
   var TITLE = { timers: "Timers", forecast: "Forecast", world: "World clocks", calendar: "Calendar", moon: "Moon", air: "Air quality", surf: "Surf",
@@ -32,8 +32,8 @@
     camera: "Camera", cards: "Custom cards", news: "Headlines", sports: "Scores", setup: "Set up",
     note: "Family note", list: "List", wifi: "Guest Wi-Fi", guide: "House guide", screentime: "Screen time" };
   // the smart home and music widgets' own layers (group C): set here, beside the table above
-  LAYER.energy = "energy"; LAYER.sensor = "sensor"; LAYER.speakers = "speakers"; LAYER.queue = "queue";
-  TITLE.energy = "Energy"; TITLE.sensor = "Sensor"; TITLE.speakers = "Speakers"; TITLE.queue = "Up next";
+  LAYER.energy = "energy"; LAYER.sensor = "sensor"; LAYER.speakers = "speakers";
+  TITLE.energy = "Energy"; TITLE.sensor = "Sensor"; TITLE.speakers = "Speakers";
   // the web widgets' own layers (widget-web.js)
   LAYER.stocks = "stocks"; TITLE.stocks = "Markets";
   LAYER.commute = "commute"; TITLE.commute = "Commute";
@@ -41,6 +41,8 @@
   // Ask AI and From your AI (ask.js): Ask AI has its own layer; From your AI shows how to connect an agent
   LAYER.battery = "batteries"; TITLE.batteries = "Batteries";
   LAYER.ask = "ask"; TITLE.ask = "Ask AI"; LAYER.agent = "agent"; TITLE.agent = "From your AI";
+  // the pool (lane C, 28 Nov 2026)
+  LAYER.pool = "pool"; TITLE.pool = "Pool";
 
   var K = null, S = null;   // the widgets.js kit; the open layer
   var STAGE = { w: 1920, h: 1080 }, PANEL = { left: 80, top: 60, width: 1760, height: 960 };
@@ -104,10 +106,20 @@
     S.body.appendChild(head(NEED_ICON[need] || "info", f ? f.name : c.name, f ? f.line : ""));
     var here = function () { if (api.tvEdit) api.tvEdit(id); };
     if (!need) {
-      // nothing to set on the phone (a permission on the TV, a widget not on this TV): its one line
+      // nothing to set on the phone (a permission on the TV, a step on the computer): its line, then the numbered steps for this
+      // TV (emulator test 28 Nov 2026: "OK here shows how" opened the same line again and no steps)
       var cd = C.card ? C.card(kind, false) : { line: "", sub: "" };
-      S.body.appendChild(E("div", "cwd-col cwd-grow cwd-center", "", [E("div", "cwd-mid", "text-align:center;max-width:1300px", [cd.line]),
-        cd.sub ? E("div", "cwd-small", "margin-top:16px;text-align:center;max-width:1300px", [cd.sub]) : null]));
+      var plat = window.COUCH_STANDALONE ? "vidaa" : window.COUCH_WEBOS || window.COUCH_TIZEN ? "web" : window.TVOS ? "android" : "web";
+      var st = C.steps ? C.steps(kind, plat) : [];
+      // "Not possible on this TV: only ... share it" is the editor's and the phone's line, not a step: the TV itself names no other
+      // kind of TV (tests/test_widget_setup_tv_browser.mjs), so it shows its one line as before
+      if (!st.length || /^Not possible on this TV/.test(String(st[0]))) {
+        S.body.appendChild(E("div", "cwd-col cwd-grow cwd-center", "", [E("div", "cwd-mid", "text-align:center;max-width:1300px", [cd.line]),
+          cd.sub ? E("div", "cwd-small", "margin-top:16px;text-align:center;max-width:1300px", [cd.sub]) : null]));
+        return;
+      }
+      S.body.appendChild(E("div", "cwd-col cwd-grow", "margin-top:24px", [label(cd.line),
+        E("div", "cwd-list cwd-steps", "", st.map(function (t, i) { return E("div", "cwd-li", "", [E("b", "", "flex:none;width:44px", [String(i + 1) + "."]), E("span", "", "", [t])]); }))]));
       return;
     }
     var box = E("div", "cwd-qr", "width:420px;height:420px;border-radius:32px;background:#fff;display:flex;align-items:center;justify-content:center;flex:none");
@@ -292,7 +304,7 @@
     S.body.appendChild(E("div", "cwd-row cwd-grow", "align-items:flex-start;margin-top:36px", [todayCol, right]));
   }
 
-  // things typed at home (Home settings, Designs, At home), kept on this TV
+  // things typed at home (Settings, More, Designs, At home), kept on this TV
   // Batteries (Batteries.kt through TVOS.batteries): every paired device that reports its charge, and on
   // Android 12 and newer the one question Android asks first ("Nearby devices")
   B.batteries = function (o, env) {
@@ -346,7 +358,7 @@
   B.note = function (o, env) {
     var n = env.demo ? { text: "Dinner at 6. Feed Max!", from: "Mum" } : (kit().athome(env) || {}).note;
     if (!n || !n.text) return B.setup(o, env);
-    S.body.appendChild(head("edit", "Family note", n.from ? tl("From {name}", { name: n.from }) : "Change it in Home settings, Designs, At home", "#c79a00"));
+    S.body.appendChild(head("edit", "Family note", n.from ? tl("From {name}", { name: n.from }) : "Change it in Settings, More, Designs, At home", "#c79a00"));
     var fs = clamp(Math.sqrt(1500 * 640 / Math.max(10, n.text.length) / 1.6), 44, 120);
     S.body.appendChild(E("div", "cwd-col cwd-grow cwd-center", "", [E("div", "cwd-note", "font-size:" + px(fs), [n.text])]));
   };
@@ -357,7 +369,7 @@
     S.body.appendChild(head("check", l.name, "", l.todo ? "#0a84ff" : "#30d158"));
     var sub = function () { S.subEl.textContent = (left() ? left() + " to do" : l.items.length ? "All done" : "Nothing on it yet") + (l.items.length ? ". OK ticks an item." : ""); };
     sub();
-    if (!l.items.length) { S.body.appendChild(E("div", "cwd-text", "margin-top:40px", ["Add to this list in Home settings, Designs, At home, or with Type on the TV in the phone remote."])); return; }
+    if (!l.items.length) { S.body.appendChild(E("div", "cwd-text", "margin-top:40px", ["Add to this list in Settings, More, Designs, At home, or with Type on the TV in the phone remote."])); return; }
     var grid = E("div", "cwd-grid", "align-content:flex-start;margin-top:30px");
     l.items.forEach(function (it, i) {
       var row = E("div", "cwd-item" + (it.done ? " done" : ""), "", [E("i", "cwd-box"), E("span", "cwd-ell", "", [it.t])]);
@@ -397,7 +409,7 @@
     S.body.appendChild(head("timer", "Screen time today", goal && CA ? CA.goalLine(s.minutes, goal) : "Time in apps on this TV today", "#5e5ce6"));
     var max = Math.max(1, (s.apps[0] || {}).minutes || 1);
     var left = E("div", "cwd-col", "width:560px", [E("div", "cwd-huge", "font-size:180px", [hm(s.minutes)]), goal ? E("div", "cwd-bar", "margin-top:30px", [E("b", "", "width:" + Math.round(clamp(s.minutes / goal, 0, 1) * 100) + "%;background:" + (s.minutes > goal ? "#ffd60a" : "#fff"))]) : null,
-      E("div", "cwd-small", "margin-top:20px", [goal ? tl("Daily goal {time}, set in Home settings", { time: hm(goal) }) : "Set a daily goal in Home settings, Designs, At home"])]);
+      E("div", "cwd-small", "margin-top:20px", [goal ? tl("Daily goal {time}, set in Home settings", { time: hm(goal) }) : "Set a daily goal in Settings, More, Designs, At home"])]);
     var right = E("div", "cwd-col", "margin-left:80px;flex:1;min-width:0", [label("By app")].concat(s.apps.length ? s.apps.slice(0, 7).map(function (a) {
       return F(E("div", "cwd-app-time", "", [E("span", "cwd-ell", "", [a.name || a.package || ""]), E("div", "cwd-bar", "", [E("b", "", "width:" + Math.round(a.minutes / max * 100) + "%")]), E("b", "", "", [hm(a.minutes)])]), null, a.name || a.package);
     }) : [E("div", "cwd-text", "", ["No apps yet today."])]));
@@ -839,14 +851,28 @@
   // Speakers: each with its volume. Quieter and louder move it 5 at a time (presses are joined),
   // play or pause where the speaker can
   B.speakers = function (o, env) {
-    var H = kit().ha, demo = !!env.demo, info = H.haOf(env).info || {};
-    if (!demo && !(info.speakers && info.speakers.length)) return B.setup(o, env);
+    var H = kit().ha, demo = !!env.demo, info = H.haOf(env).info || {}, ap = H.airplayOf(env);
+    var haOn = demo ? !ap : !!(info.speakers && info.speakers.length);
+    if (!haOn && !(ap && ap.speakers.length)) return B.setup(o, env);
     var copy = function (l) { return l ? l.map(function (c) { var x = {}; for (var k in c) x[k] = c[k]; return x; }) : null; };
-    var list = copy(H.speakersOf(env, o)), joinT = null;
+    var list = haOn ? copy(H.speakersOf(env, o)) : [], joinT = null;
+    if (ap) { list = (list || []).concat(H.apSpeakers(ap, o)); ap = JSON.parse(JSON.stringify(ap)); }
+    // AirPlay: through the home computer (api.airplay, bridge/airplay.py); a speaker in or out of the group, the group on or off
+    var apSend = function (action, body, say) {
+      if (demo || S.api.designer) { designerSays(); return; }
+      if (!S.api.airplay) return msg("AirPlay needs the home computer on");
+      if (say) msg(say);
+      S.api.airplay(action, body).then(function (r) {
+        if (!S) return;
+        if (r && r.airplay) { ap = r.airplay; list = (haOn ? list.filter(function (x) { return !x.airplay; }) : []).concat(H.apSpeakers(ap, o)); draw(); }
+        if (!r || !r.ok) msg(r && r.error === "speakers" ? "None of those speakers answered" : "The Mac at home did not answer. Try again.");
+      });
+    };
     S.body.appendChild(head("speakers", op(o).label || "Speakers", "", "#ff375f"));
     var body = E("div", "cwd-col cwd-grow", "margin-top:30px");
     S.body.appendChild(body);
     var send = function (action, s, value, say) {
+      if (s.airplay) { if (action === "volume") apSend("volume", { name: s.name, value: value }, say); return; }
       if (demo || S.api.designer) { designerSays(); return; }
       if (!S.api.ha) return msg("Home Assistant is not set up on this TV");
       if (say) msg(say);
@@ -859,10 +885,13 @@
     var reread = function () {
       if (!S || demo || !S.api.ha || joinT) return;
       S.readAt = Date.now();
-      S.api.ha("speakers").then(function (r) {
+      if (ap && S.api.airplay) S.api.airplay("state").then(function (r) {
+        if (S && r && r.airplay && r.airplay.available && !joinT) { ap = r.airplay; list = (list || []).filter(function (x) { return !x.airplay; }).concat(H.apSpeakers(ap, o)); draw(); }
+      });
+      if (haOn) S.api.ha("speakers").then(function (r) {
         if (!S || joinT) return;
         if (!r || !r.ok) { if (!list) { list = []; draw(); msg("Home Assistant is not answering"); } return; }
-        list = H.pickedOf((r.speakers || []).filter(function (c) { return c && c.entity; }), kit().setting(o, env, "players")); draw();
+        list = H.pickedOf((r.speakers || []).filter(function (c) { return c && c.entity; }), kit().setting(o, env, "players")).concat(H.apSpeakers(ap && ap.available ? ap : null, o)); draw();
       });
     };
     var draw = function () {
@@ -871,6 +900,17 @@
       S.stops = [];
       if (!list) { S.subEl.textContent = "Checking Home Assistant"; return; }
       S.subEl.textContent = list.filter(function (s) { return s.state === "playing"; }).length + " of " + list.length + " playing";
+      if (ap) {
+        // the AirPlay group: its speakers play together, in sync (the Mac's Music app)
+        var inG = (ap.selected || []).slice(), avail = ap.speakers.filter(function (x) { return x.available !== false; }).map(function (x) { return x.name; });
+        body.appendChild(E("div", "cwd-row", "margin-bottom:22px;padding:18px 26px;border-radius:30px;background:" + (ap.active ? "#fff;color:#18171c" : "rgba(255,255,255,.08)"), [
+          E("div", "cwd-sic", "margin-right:20px", [ic("airplay", 44, ap.active ? "#18171c" : "#fff", "solid")]),
+          E("div", "cwd-col cwd-grow", "min-width:0", [E("div", "cwd-mid cwd-ell", "", [ap.name || "Whole House"]), E("div", "cwd-small cwd-ell", ap.active ? "color:rgba(24,23,28,.62)" : "", [inG.length ? inG.join(", ") : "Pick speakers below"])]),
+          F(btn(ap.active ? "pause" : "play", ap.active ? "Stop" : "Play together", "cwd-sm"), function () {
+            if (ap.active) apSend("stop", {}, "Letting the speakers go");
+            else apSend("play", { speakers: inG.length ? inG : avail }, tl("Playing on {n} speakers", { n: (inG.length ? inG : avail).length }));
+          }, "AirPlay group")]));
+      }
       list.slice(0, 6).forEach(function (s) {
         var ok = s.ok !== false, vol = ok && s.state !== "off" ? kit().clamp(s.volume || 0, 0, 100) : 0;
         var nudge = function (d) {
@@ -888,7 +928,13 @@
             E("div", "", "height:16px;border-radius:8px;background:rgba(255,255,255,.18);margin-top:10px;overflow:hidden", [E("div", "", "height:100%;border-radius:8px;background:#fff;width:" + vol + "%")])]),
           F(btn("minus", "", "cwd-round cwd-sm"), nudge(-5), s.name + " quieter"),
           E("div", "", "width:16px;flex:none"), F(btn("plus", "", "cwd-round cwd-sm"), nudge(5), s.name + " louder"),
-          E("div", "", "width:16px;flex:none"), F(btn(s.state === "playing" ? "pause" : "play", "", "cwd-round cwd-sm"), function () {
+          E("div", "", "width:16px;flex:none"), s.airplay ? F(btn((ap.selected || []).indexOf(s.name) >= 0 ? "check" : "plus", "", "cwd-round cwd-sm"), function () {
+            var sel = (ap.selected || []).slice(), i = sel.indexOf(s.name);
+            if (i >= 0) sel.splice(i, 1); else sel.push(s.name);
+            ap.selected = sel; draw();
+            if (ap.active && sel.length) apSend("play", { speakers: sel }, s.name + (i >= 0 ? " left the group" : " joined the group"));
+            else if (ap.active) apSend("stop", {}, "Letting the speakers go");
+          }, s.name + " in the group") : F(btn(s.state === "playing" ? "pause" : "play", "", "cwd-round cwd-sm"), function () {
             if (!ok) return msg(s.name + " is not answering");
             if (s.can_pause === false) return msg(s.name + " cannot play or pause from the TV");
             s.state = s.state === "playing" ? "paused" : "playing"; draw();
@@ -907,17 +953,53 @@
     if (!demo) reread();
   };
 
-  // Up next: the next songs on the Spotify account (to look at: Spotify itself changes the queue)
-  B.queue = function (o, env) {
-    var H = kit().ha, q = H.queueOf(env), items = q && q.ok ? (q.items || []).filter(function (s) { return s && s.title; }) : [];
-    if (q && !q.ok) return B.setup(o, env);
-    if (!q) { S.body.appendChild(head("music", op(o).label || "Up next", "Checking Spotify", "#1db954")); return; }
-    S.body.appendChild(head("music", op(o).label || "Up next", items.length ? items.length + (items.length === 1 ? " song" : " songs") + " in the Spotify queue" : "Nothing up next in Spotify", "#1db954"));
-    S.body.appendChild(E("div", "cwd-grid cwd-grow", "align-content:flex-start;margin-top:36px", items.slice(0, 10).map(function (s, i) {
-      var art = H.coverOk(s.art, env);
-      return E("div", "cwd-row", "width:820px;height:120px", [E("div", "", "width:120px;height:120px;border-radius:18px;flex:none;background:#333 center/cover;" + (art ? "background-image:" + kit().cssImg(s.art) : "")),
-        E("div", "cwd-col", "margin-left:26px;min-width:0;flex:1", [E("div", "cwd-mid cwd-ell", "", [(i + 1) + ". " + String(s.title).slice(0, 80)]), E("div", "cwd-small cwd-ell", "", [String(s.artist || "").slice(0, 80)])])]);
-    })));
+  // Pool: the water big, and a switch for each part. Home Assistant through the launcher (api.ha), Connect 10 through the account
+  // (api.pool: Couch TV Studio's server sends the action to ConnectMyPool; the approval code never reaches the TV)
+  B.pool = function (o, env) {
+    var H = kit().ha, demo = !!env.demo, c10 = !demo && kit().setting(o, env, "via") === "connect10";
+    var p = H.poolOf(env, o);
+    if (!p || p.none || p.error) {
+      if (p && p.none) return B.setup(o, env);
+      S.body.appendChild(head("pool", op(o).label || "Pool", p && p.error ? "Your pool is not answering" : c10 ? "Checking your pool" : "Checking Home Assistant", "#0a84ff"));
+      return;
+    }
+    var parts = p.parts.map(function (x) { var y = {}; for (var k in x) y[k] = x[k]; return y; });
+    S.body.appendChild(head("pool", op(o).label || "Pool", p.temp == null ? "" : p.heating && p.target != null ? tl("Water {temp}, heating to {target}", { temp: Math.round(p.temp) + "°", target: Math.round(p.target) + "°" }) : tl("Water {temp}", { temp: Math.round(p.temp) + "°" }), "#0a84ff"));
+    var grid = E("div", "cwd-grid cwd-grow", "align-content:flex-start;margin-top:36px");
+    S.body.appendChild(grid);
+    var draw = function () {
+      var keep = S.stops[S.cur] && S.stops[S.cur].el.getAttribute("data-name");
+      while (grid.firstChild) grid.removeChild(grid.firstChild);
+      S.stops = [];
+      parts.forEach(function (x) {
+        grid.appendChild(F(E("div", "cwd-toggle" + (x.on ? " on" : ""), "", [E("div", "cwd-sic", "", [ic(x.icon, 44, x.on ? "#1a1406" : "#fff", "solid")]),
+          E("div", "cwd-mid cwd-ell", "", [x.name]), E("div", "cwd-small", "", [x.word])]), function () {
+          if (demo || S.api.designer) { x.on = !x.on; x.word = x.on ? "On" : "Off"; designerSays(); draw(); return; }
+          var back = function (r) {
+            if (!S) return;
+            if (!r || !r.ok) { x.on = !x.on; x.word = x.on ? "On" : "Off"; draw(); msg(r && r.error === "throttle" ? "Your pool is busy. Try again in a minute." : "Your pool did not answer. Try again."); }
+          };
+          if (c10) {
+            if (!S.api.pool) return msg("Not on this TV yet");
+            var act = x.key === "pump" ? ["pump", x.dev, null] : x.key === "heater" ? ["heater", x.dev, x.on ? 0 : 1] : ["light", x.dev, x.on ? 0 : 2];
+            x.on = x.key === "pump" ? x.on : !x.on; x.word = x.key === "pump" ? "Changing" : x.on ? "On" : "Off"; draw();
+            msg(x.name + (x.key === "pump" ? ": next mode" : x.on ? " on" : " off"));
+            S.api.pool(act[0], act[1], act[2]).then(back);
+            return;
+          }
+          if (!S.api.ha) return msg("Home Assistant is not set up on this TV");
+          x.on = !x.on; x.word = x.on ? "On" : "Off"; draw();
+          msg(x.name + (x.on ? " on" : " off"));
+          (x.kind === "climate" ? S.api.ha(x.on ? "on" : "off", x.entity) : S.api.ha("set", x.entity, x.on ? "on" : "off")).then(back);
+        }, x.name));
+      });
+      if (p.chlor) grid.appendChild(E("div", "cwd-toggle", "", [E("div", "cwd-sic", "", [ic("humidity", 44, "#fff", "solid")]), E("div", "cwd-mid cwd-ell", "", [p.chlor.name]), E("div", "cwd-small", "", [p.chlor.text])]));
+      var again = keep ? S.stops.map(function (s) { return s.el.getAttribute("data-name"); }).indexOf(keep) : -1;
+      S.cur = again >= 0 ? again : Math.min(S.cur || 0, Math.max(0, S.stops.length - 1));
+      paint();
+    };
+    draw();
+    S.redraw = draw;
   };
   B.cards = function (o, env) {
     var cards = env.demo ? [{ title: "Solar today", value: "18.4 kWh" }, { title: "Pool", value: "26°" }, { title: "Rain gauge", value: "12 mm" }] : (kit().dataOf(env).cards || []);

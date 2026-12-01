@@ -20,7 +20,7 @@ from couchtv_setup import server  # noqa: E402
 class Server(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.httpd = ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
+        cls.httpd = server.Httpd(("127.0.0.1", 0), server.Handler)
         server.S.httpd, server.S.port = cls.httpd, cls.httpd.server_address[1]
         cls.base = f"http://127.0.0.1:{server.S.port}"
         threading.Thread(target=cls.httpd.serve_forever, daemon=True).start()
@@ -28,6 +28,12 @@ class Server(unittest.TestCase):
     @classmethod
     def tearDownClass(cls):
         cls.httpd.shutdown()
+
+    def setUp(self):
+        # the page server's state is one module wide object: a test that ran before (the browser tests leave their pretend TV
+        # connected) must not decide what "not connected" means here (it failed only in a full discover run)
+        server.S.tv = server.S.ip = server.S.route = server.S.facts = server.S.profile = None
+        server.S.job = {"running": False}
 
     def call(self, path, headers=None, body=b"{}", method="POST"):
         req = urllib.request.Request(self.base + path, data=body if method == "POST" else None, method=method, headers=headers or {})

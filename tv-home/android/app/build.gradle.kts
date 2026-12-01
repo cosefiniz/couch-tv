@@ -13,8 +13,8 @@ android {
         applicationId = "app.couchtv.launcher"
         minSdk = 23          // Android 6.0 (older Mi TVs); Fire OS 6 (7.1) sticks install it too
         targetSdk = 34
-        versionCode = 31
-        versionName = "0.13.15"
+        versionCode = 35
+        versionName = "0.13.19"
         // Where the bridge might be: ./gradlew assembleRelease -PbridgeUrls=http://my-computer.local:5400
         // (comma separated, more than one is fine). The last one that answered is remembered on the TV.
         // Without it, apply.sh tells the app the address when it installs (the "bridge" extra), and
@@ -29,6 +29,10 @@ android {
         // a pre-release), "beta" only for a test build installed by hand: -PupdateChannel=beta.
         val channel = if ((project.findProperty("updateChannel") as String? ?: "").trim() == "beta") "beta" else "stable"
         buildConfigField("String", "UPDATE_CHANNEL", "\"" + channel + "\"")
+        // Emulator tests only: -PstudioTestUrl=http://127.0.0.1:<port> (or an https address; reach the port with adb reverse) points a DEBUG build's TV inbox at a local site
+        // (AccountLink.studio()). Release builds ignore it; empty by default.
+        val studioTest = (project.findProperty("studioTestUrl") as String? ?: "").trim().filter { it.isLetterOrDigit() || it in ":/.-" }
+        buildConfigField("String", "STUDIO_TEST", "\"" + studioTest + "\"")
         // A beta build names its own version (-PbetaVersionCode=15 -PbetaVersionName=0.13-beta.1). Its
         // versionCode sits between this release and the next one, so the next stable release must use
         // a higher versionCode than any beta handed out (Android never steps a version down).

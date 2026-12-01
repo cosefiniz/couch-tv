@@ -127,7 +127,8 @@ def bridge_tvs(known, cfg):
         return cand
 
     for ip, k in sorted((known or {}).items()):
-        if not isinstance(k, dict) or not (k.get("route") or k.get("kind")):
+        # "?<key>": a TV whose address another TV took, kept until it is found again (no address to use)
+        if not isinstance(k, dict) or not (k.get("route") or k.get("kind")) or str(ip).startswith("?"):
             continue
         name = k.get("room") or k.get("name") or "TV"
         row = {"id": tv_id(name), "name": name, "label": name, "ip": ip, "adb_port": 5555,
@@ -143,9 +144,35 @@ def bridge_tvs(known, cfg):
 def bridge_config(known, cfg):
     """What the bridge reads (COUCH_CONFIG). The pairing key is on, so the phone remote needs the code."""
     tvs = bridge_tvs(known, cfg)
-    return {"bridge": {"port": cfg["port"], "pairing_key": cfg["pairing_key"]},
-            "default_tv": tvs[0]["id"] if tvs else "tv", "tvs": tvs or [{"id": "tv", "name": "TV", "label": "TV", "ip": "SET_YOUR_TV_IP"}],
-            "home": {"look": "night"}, "phone_remote": True, "ask": {"enabled": False}}
+    out = {"bridge": {"port": cfg["port"], "pairing_key": cfg["pairing_key"]},
+           "default_tv": tvs[0]["id"] if tvs else "tv", "tvs": tvs or [{"id": "tv", "name": "TV", "label": "TV", "ip": "SET_YOUR_TV_IP"}],
+           "home": {"look": "night"}, "phone_remote": True, "ask": {"enabled": False}}
+    matter = {}
+    node = _own_node()
+    if node:
+        matter["node"] = node               # N13: the Node.js Setup fetched into this folder, when the computer has no usable one
+    svc = _own_service()
+    if svc:
+        matter["service_dir"] = svc         # N13b: the Matter controller Setup installed into this folder (the app's own is read only)
+    if matter:
+        out["matter"] = matter
+    return out
+
+
+def _own_service():
+    try:
+        from .. import mattersrv
+        return mattersrv.for_bridge()
+    except Exception:
+        return None
+
+
+def _own_node():
+    try:
+        from .. import nodejs
+        return nodejs.for_bridge()
+    except Exception:
+        return None
 
 
 def write_bridge_config(known, cfg, data=None):
