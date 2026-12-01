@@ -235,7 +235,11 @@ class TV:
     def current_package(self):
         if self.adb_only:
             return self._adb_front if self.connected else None
-        return self.remote.current_app if (self.remote and self.connected) else None
+        if not (self.remote and self.connected):
+            return None
+        # Some TVs never send the app over the remote link (a Grundig Google TV, Android 14):
+        # then the package _watch_front read over ADB stands in.
+        return self.remote.current_app or self._adb_front
 
     @property
     def volume(self):
@@ -279,6 +283,31 @@ class TV:
             return
         self._task = asyncio.create_task(self._run())
         self._watch = asyncio.create_task(self._watch_ip())
+        self._front = asyncio.create_task(self._watch_front())
+
+    async def _watch_front(self):
+        """While the remote link is up but has never named the app in front, read it over ADB every
+        5 s (the same read adb_only uses). A TV that does name it costs nothing here."""
+        while True:
+            await asyncio.sleep(5)
+            try:
+                r = self.remote
+                if not (r and self.connected and r.is_on and self.adb_ok) or r.current_app:
+                    if self._adb_front is not None:
+                        self._adb_front = None
+                        self._changed()
+                    continue
+                out = await self.adb("shell", "dumpsys activity activities | grep -m1 -E "
+                                     "'topResumedActivity|mResumedActivity|mFocusedActivity'", timeout=8)
+                m = re.search(r"u0 ([A-Za-z0-9_.]+)/", out or "")
+                front = m.group(1) if m else None
+                if front != self._adb_front:
+                    self._adb_front = front
+                    self._changed()
+            except asyncio.CancelledError:
+                raise
+            except Exception as e:
+                self.log.debug("front app read: %s %s", type(e).__name__, e)
 
     # ---------- adb_only (Fire TV on Fire OS) ----------
     async def _run_adb_only(self):
