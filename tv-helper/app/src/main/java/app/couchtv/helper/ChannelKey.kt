@@ -1,7 +1,8 @@
 package app.couchtv.helper
 
 import android.accessibilityservice.AccessibilityService
-import android.os.SystemClock
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import android.view.KeyEvent
 import android.view.accessibility.AccessibilityEvent
@@ -25,11 +26,20 @@ class ChannelKey : AccessibilityService() {
     @Volatile private var front: String? = null
 
     @Volatile private var lastChannel = ""
-    private var lastRead = 0L
+    private val main = Handler(Looper.getMainLooper())
+    private val readSoon = Runnable { readBanner() }
+    private val readLater = Runnable { readBanner() }
+    private val readLast = Runnable { readBanner() }
 
     override fun onAccessibilityEvent(e: AccessibilityEvent) {
         val p = e.packageName?.toString() ?: return
-        if (p == LIVE_TV) readBanner()
+        // The banner changes a few times while Live TV tunes (typed digits, then the new channel),
+        // and the tuner's own window comes forward on a change: read once things have been still
+        // for half a second, and again after 1.5 and 3 seconds.
+        if (isLiveTv(p)) {
+            for (r in listOf(readSoon, readLater, readLast)) main.removeCallbacks(r)
+            main.postDelayed(readSoon, 500); main.postDelayed(readLater, 1500); main.postDelayed(readLast, 3000)
+        }
         if (e.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
         if (p in PASSING) return   // volume bars and other overlays do not change what is in front
         if (p != front) Log.d(TAG, "in front: $p")
@@ -59,11 +69,11 @@ class ChannelKey : AccessibilityService() {
 
     /** Live TV's channel banner: number and name, sent to the hub when they change. */
     private fun readBanner() {
-        val now = SystemClock.uptimeMillis()
-        if (now - lastRead < 300) return
-        lastRead = now
-        val root = try { rootInActiveWindow } catch (_: Exception) { null } ?: return
-        if (root.packageName?.toString() != LIVE_TV) return
+        // Live TV's own window, wherever it is in the window stack (the tuner's may be in front).
+        val root = try {
+            windows.mapNotNull { it.root }.firstOrNull { it.packageName?.toString() == LIVE_TV }
+                ?: rootInActiveWindow?.takeIf { it.packageName?.toString() == LIVE_TV }
+        } catch (_: Exception) { null } ?: return
         fun field(id: String) = root.findAccessibilityNodeInfosByViewId("$LIVE_TV:id/$id")
             .firstOrNull()?.text?.toString()?.trim().orEmpty()
         val num = field("number_sourcename")

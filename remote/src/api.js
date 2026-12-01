@@ -207,5 +207,7 @@ export const hub = {
   icon: (pkg) => `${HUB}/icon?pkg=${encodeURIComponent(pkg)}`,
   favs: () => hubCall('/favs'),
   channel: () => hubCall('/channel'),
+  lastChannel: () => hubCall('/lastchannel', {}),
+  tuned: (num, name) => hubCall('/tuned', { num, name: name || undefined }),
   saveFavs: (favs) => hubCall('/favs', { favs }),
 };

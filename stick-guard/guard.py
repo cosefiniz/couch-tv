@@ -285,8 +285,23 @@ def serve_hub():
                 if key not in ("LAST_CHANNEL",):
                     return self.send(400, b'{"ok": false, "error": "key"}', "application/json")
                 sh(f"input keyevent KEYCODE_{key}", timeout=6)
+                channel_swap()
                 log("tus:", key)
                 return self.send(200, b'{"ok": true}', "application/json")
+            if u.path == "/lastchannel":
+                # From the phone remote: previous channel. Live TV shows no banner for it, so the
+                # hub swaps its own current and previous channel.
+                sh("input keyevent KEYCODE_LAST_CHANNEL", timeout=6)
+                channel_swap()
+                return self.send(200, json.dumps({"ok": True, **channel_now}).encode(), "application/json")
+            if u.path == "/tuned":
+                # From the phone remote, after it typed a channel number (no banner for that either).
+                num = str(body.get("num") or "")
+                if not re.fullmatch(r"[0-9]{1,5}", num):
+                    return self.send(400, b'{"ok": false, "error": "num"}', "application/json")
+                name = str(body.get("name") or "").strip()[:40] or channel_names.get(num) or ""
+                channel_set(num, name)
+                return self.send(200, json.dumps({"ok": True, **channel_now}).encode(), "application/json")
             if u.path == "/channel":
                 # From the TV helper: the channel Live TV's banner shows (number and name).
                 if self.client_address[0] not in (TV, "127.0.0.1"):
@@ -294,7 +309,8 @@ def serve_hub():
                 num, name = str(body.get("num") or ""), str(body.get("name") or "").strip()[:40]
                 if not re.fullmatch(r"[0-9]{1,5}", num) or not name:
                     return self.send(400, b'{"ok": false, "error": "channel"}', "application/json")
-                channel_now.update(num=num, name=name, at=time.time())
+                channel_names[num] = name
+                channel_set(num, name)
                 return self.send(200, b'{"ok": true}', "application/json")
             if u.path == "/favs":
                 # Favourite Live TV channels, shared by every phone: [{"name": "TRT 1", "num": "1"}, ...]
@@ -915,7 +931,22 @@ def watch_status():
 
 
 FAVS = os.path.join(HERE, "favs.json")
-channel_now = {"num": None, "name": None, "at": None}   # the last channel Live TV showed (from the helper)
+# The channel on Live TV, for the phone remote. The helper reads Live TV's banner (channel up and
+# down); previous channel and typed numbers show no banner, so those come from whoever sent them.
+channel_now = {"num": None, "name": None, "at": None}
+channel_prev = {"num": None, "name": None}
+channel_names = {}   # number -> name, learned from the banner
+
+
+def channel_set(num, name):
+    if num != channel_now["num"]:
+        channel_prev.update(num=channel_now["num"], name=channel_now["name"])
+    channel_now.update(num=num, name=name or channel_names.get(num) or "", at=time.time())
+
+
+def channel_swap():
+    if channel_prev["num"]:
+        channel_set(channel_prev["num"], channel_prev["name"])
 
 
 def clean_favs(v):

@@ -32,8 +32,17 @@ function Rocker({ label, upLabel, downLabel, onUp, onDown, mid, onMid, midLabel,
   );
 }
 
-function NumPad({ onKey, onClose }) {
-  const press = (k) => () => { tick(); onKey(k); };
+function NumPad({ onKey, onClose, onTuned }) {
+  const typed = useRef({ s: '', t: null });
+  useEffect(() => () => clearTimeout(typed.current.t), []);
+  const flush = () => { const n = typed.current.s; typed.current.s = ''; clearTimeout(typed.current.t); if (n) onTuned(n); };
+  const press = (k) => () => {
+    tick(); onKey(k);
+    if (/^[0-9]$/.test(k)) {
+      typed.current.s = (typed.current.s + k).slice(-5);
+      clearTimeout(typed.current.t); typed.current.t = setTimeout(flush, 2500);
+    } else if (k === 'ok') flush();
+  };
   return (
     <div className="numpad glass" role="group" aria-label={L('Kanal numarası', 'Channel number')}>
       {['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((d) => (
@@ -166,14 +175,23 @@ function useChannel(on) {
     const id = setInterval(read, 2500);
     return () => { alive = false; clearInterval(id); };
   }, [on]);
-  return ch;
+  return [ch, setCh];
 }
 
-function LiveStrip({ ch, favs, onKey, onEdit }) {
+function LiveStrip({ ch, setCh, favs, onKey, onEdit }) {
   const [busy, setBusy] = useState(null);
   const go = async (f) => {
     tick(); setBusy(f.num);
-    try { for (const d of f.num) await onKey(d); } finally { setTimeout(() => setBusy(null), 900); }
+    try {
+      for (const d of f.num) await onKey(d);
+      const r = await hub.tuned(f.num, f.name); if (r?.ok) setCh(r);
+    } finally { setTimeout(() => setBusy(null), 900); }
+  };
+  // Through the hub, which also keeps track of the channel (Live TV shows no banner for this).
+  const prev = async () => {
+    tick();
+    const r = await hub.lastChannel();
+    if (r?.ok) { if (r.num) setCh(r); } else onKey('LAST_CHANNEL');
   };
   const h = hueOf(ch?.name);
   return (
@@ -184,7 +202,7 @@ function LiveStrip({ ch, favs, onKey, onEdit }) {
           <span className="ch-name">{ch?.name || L('Canlı TV', 'Live TV')}</span>
           <span className="ch-sub">{ch ? L('Canlı TV · şu an açık', 'Live TV · on now') : L('Kanal değiştirince adı burada görünür', 'The channel shows here after a change')}</span>
         </span>
-        <button type="button" className="ch-prev" onClick={() => { tick(); onKey('LAST_CHANNEL'); }} aria-label={L('Önceki kanal', 'Previous channel')}>
+        <button type="button" className="ch-prev" onClick={prev} aria-label={L('Önceki kanal', 'Previous channel')}>
           <Ic.Replay size={18} /><span>{L('Önceki', 'Previous')}</span>
         </button>
       </div>
@@ -362,13 +380,14 @@ export function SalonRemote({ tv, tvApps, onKey, onVolume, onType, onOpenApp, pa
     setForced({ mode: isLive(p) ? 'live' : 'apps', until: Date.now() + 8000 });
     onOpenApp(p);
   };
-  const ch = useChannel(mode === 'live');
+  const [ch, setCh] = useChannel(mode === 'live');
+  const tuned = (n) => hub.tuned(n).then((r) => { if (r?.ok) setCh(r); });
   const quick = (tvApps || []).filter((a) => !NOT_QUICK.includes(a.id) && !NOT_QUICK_PKG.includes(a.package) && a.package !== pkg).slice(0, 6);
   const key = (k) => () => { tick(); onKey(k); };
 
   return (
     <div className={`salon mode-${mode}`}>
-      {mode === 'live' && <LiveStrip ch={ch} favs={favs} onKey={onKey} onEdit={() => setSheet('favs')} />}
+      {mode === 'live' && <LiveStrip ch={ch} setCh={setCh} favs={favs} onKey={onKey} onEdit={() => setSheet('favs')} />}
       {mode === 'video' && <VideoStrip onKey={onKey} />}
       {mode === 'apps' && <AppsStrip apps={quick} onOpen={openApp} />}
       <div className="salon-mid">
@@ -379,7 +398,7 @@ export function SalonRemote({ tv, tvApps, onKey, onVolume, onType, onOpenApp, pa
             : mode === 'live' && ch?.num ? <><span className="rocker-val">{ch.num}</span><span className="rocker-cap">{L('Kanal', 'CH')}</span></>
               : <><Ic.Grid size={20} /><span className="rocker-cap">{L('Numara', 'Number')}</span></>} />
         <div className="salon-pad">
-          {digits && !off ? <NumPad onKey={onKey} onClose={() => setDigits(false)} /> : <Pad {...padProps} />}
+          {digits && !off ? <NumPad onKey={onKey} onClose={() => setDigits(false)} onTuned={tuned} /> : <Pad {...padProps} />}
         </div>
         <VolRocker v={v} onVolume={onVolume} disabled={off} />
       </div>

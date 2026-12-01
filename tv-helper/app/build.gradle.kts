@@ -18,8 +18,8 @@ android {
         applicationId = "app.couchtv.helper"
         minSdk = 26
         targetSdk = 34
-        versionCode = 6
-        versionName = "1.4"
+        versionCode = 8
+        versionName = "1.4.2"
     }
 
     signingConfigs {
