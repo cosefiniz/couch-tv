@@ -1,6 +1,6 @@
 /* Salon TV remote layout (Salon.jsx). Round pad sized to the phone, rockers either side. */
-.salon { display: flex; flex-direction: column; gap: var(--gap, 12px); flex: 1; min-height: 0; justify-content: flex-end; }
-.salon-mid { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex: 1; min-height: 0; }
+.salon { display: flex; flex-direction: column; gap: var(--gap, 12px); flex: 1; min-height: 0; justify-content: flex-end; padding-bottom: 24px; }
+.salon-mid { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex: none; }
 .salon-pad { flex: 0 1 auto; width: min(250px, 34vh, calc(100% - 2 * 66px - 2 * 8px)); aspect-ratio: 1; display: grid; }
 .salon-pad .pad { flex: none; width: 100%; height: 100%; min-height: 0; border-radius: 50%; }
 .salon-pad .pad .ring { width: 72px; height: 72px; }
@@ -30,26 +30,62 @@
 .numpad button:active { background: var(--glass-press); }
 .numpad .np-side { font-size: 15px; color: var(--ink-2); }
 
-.salon-row { display: flex; justify-content: space-between; align-items: center; padding: 0 4px; }
+.salon-row { display: flex; justify-content: space-between; align-items: center; padding: 0 2px; }
 .salon-row .type-key { width: var(--ctl); height: var(--ctl); background: rgba(255, 159, 10, 0.92); color: #1a1200;
   border-color: rgba(255, 210, 120, 0.55); -webkit-backdrop-filter: none; backdrop-filter: none; }
 
-/* Extra keys: six small buttons with a caption, all in view (no sideways scroll to fight the page swipe) */
-.salon-extras { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; }
-.x-key { height: 54px; border-radius: 16px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
-  font-size: 11px; font-weight: 600; color: var(--ink-2); padding: 0 2px; min-width: 0; }
+/* Context strip (above the fixed controls). Only this part changes with what is on the TV. */
+.ctx { flex: none; }
+.ctx-apps { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; }
+.ctx-app { display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 0; padding: 2px 0; }
+.ctx-ico { position: relative; width: 44px; height: 44px; border-radius: 12px; display: grid; place-items: center; overflow: hidden;
+  background: rgba(255, 255, 255, 0.12); font-size: 18px; font-weight: 700; color: var(--ink-2); }
+.ctx-ico img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.ctx-app span { max-width: 100%; font-size: 11px; font-weight: 600; color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ctx-app:active .ctx-ico { transform: scale(0.94); }
+.ctx-live { display: flex; flex-direction: column; gap: 8px; }
+.ctx-live-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.ctx-tag { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; color: var(--ink-2); }
+.prev-ch { height: 40px; padding: 0 16px; border-radius: 20px; display: flex; align-items: center; gap: 7px; font-size: 15px; font-weight: 600;
+  background: rgba(220, 50, 50, 0.85); color: #fff; }
+.prev-ch:active { background: rgba(240, 80, 80, 0.95); }
+.fav-row { display: flex; flex-wrap: wrap; gap: 6px; max-height: 84px; overflow: hidden; }
+.fav { height: 38px; padding: 0 12px; border-radius: 19px; display: flex; align-items: center; gap: 7px; font-size: 14px; font-weight: 600; color: var(--ink); white-space: nowrap; }
+.fav b { font-variant-numeric: tabular-nums; color: var(--ink-3); font-weight: 700; }
+.fav.lit, .fav:active { background: var(--glass-press); }
+.fav-edit { color: var(--ink-2); }
+.ctx-video { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.ctx-video button { height: 54px; border-radius: 16px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; font-size: 12px; font-weight: 600; color: var(--ink); }
+.ctx-video button:active { background: var(--glass-press); }
+
+/* Panels */
+.keys-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.x-key { height: 68px; border-radius: 18px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px;
+  font-size: 12px; font-weight: 600; color: var(--ink-2); padding: 0 2px; min-width: 0; }
 .x-key span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .x-key svg { color: var(--ink); }
-.x-key:active:not(:disabled) { background: var(--glass-press); }
-.x-key:disabled { opacity: 0.4; }
-.x-key .x-txt { width: 20px; height: 20px; border-radius: 50%; border: 2px solid var(--ink); color: var(--ink); display: grid; place-items: center; font: italic 700 12px/1 Georgia, serif; overflow: visible; }
+.x-key .x-txt { width: 22px; height: 22px; border-radius: 50%; border: 2px solid var(--ink); color: var(--ink); display: grid; place-items: center; font: italic 700 13px/1 Georgia, serif; }
+.color-keys { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 12px; }
+.ck { height: 40px; border-radius: 20px; }
+.ck.red { background: #d33a3a; } .ck.green { background: #2e9d4a; } .ck.yellow { background: #d9b62a; } .ck.blue { background: #2f6ed8; }
+.ck:active { filter: brightness(1.25); }
+.fav-help { font-size: 14px; color: var(--ink-2); margin: 0 0 12px; }
+.fav-list { display: flex; flex-direction: column; gap: 8px; max-height: 46vh; overflow-y: auto; }
+.fav-line { display: grid; grid-template-columns: 64px 1fr 44px; gap: 8px; align-items: center; }
+.fav-line input { height: 44px; border-radius: 12px; border: 1px solid rgba(255, 255, 255, 0.16); background: rgba(255, 255, 255, 0.08); color: var(--ink); padding: 0 12px; font: inherit; font-size: 16px; min-width: 0; }
+.fav-line input:first-child { text-align: center; font-variant-numeric: tabular-nums; }
+.fav-err { color: #ff8a80; font-size: 14px; margin: 10px 0 0; }
+.fav-actions { display: flex; justify-content: space-between; gap: 10px; margin-top: 14px; }
+.fav-actions .pill { display: flex; align-items: center; gap: 6px; padding: 0 18px; }
 
 @media (max-height: 640px) {
   .rocker { min-height: 150px; }
   .rocker .rocker-mid { height: 46px; }
-  .x-key { height: 48px; }
+  .ctx-ico { width: 38px; height: 38px; }
+  .ctx-video button { height: 46px; }
+  .salon { padding-bottom: 18px; }
 }
 /* Light mode in the phone app hides glass layers; keep the controls readable there too */
 @media (prefers-reduced-transparency: reduce) {
-  .rocker, .x-key, .numpad { background: rgba(255, 255, 255, 0.16); }
+  .rocker, .x-key, .numpad, .fav, .ctx-video button { background: rgba(255, 255, 255, 0.16); }
 }

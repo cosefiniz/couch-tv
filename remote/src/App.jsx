@@ -436,9 +436,9 @@ export default function App() {
       {tvId && <button className="tv-chip glass" onClick={() => { tick(); setSheet('more'); }}><Ic.Screen size={15} /> {t('this_tv', { name: thisTv?.name || t('this') })}</button>}
       <NowPlaying tv={tv} appInfo={appById[tv?.app?.id]} onKey={onKey} roomy={h >= 760} />
       </div>
-      {/* Salon TV: smaller pad between volume and channel rockers, extra keys under it */}
-      <SalonRemote tv={tv} onKey={onKey} onVolume={onVolume} onType={openType} offState={offState}
-        onLaunch={() => run(api.launch('com.mediatek.tv.oneworld.tvcenter'))}
+      {/* Salon TV design B: a strip that follows what is on the TV, then a fixed pad, rockers and keys */}
+      <SalonRemote tv={tv} tvApps={tvApps} onKey={onKey} onVolume={onVolume} onType={openType} offState={offState}
+        onOpenApp={(p) => run(api.launch(p))}
         padProps={{ onPointer: (thisTv || (tvs.length === 1 ? tvs[0] : null))?.kind === 'lg' ? (d) => api.pointer(d) : null, onKey, offState, wakeError, onWake, onRetry,
           tvName: thisTv?.name, onLivingRoom: () => { tick(); chooseTv(null); } }} />
       {wide && askOn && !kidIds.includes(who) && <AskButton onAsk={openAsk} quiet={Boolean(offState)} />}

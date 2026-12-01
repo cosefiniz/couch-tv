@@ -205,4 +205,6 @@ export const hub = {
   media: () => hubCall('/media'),
   seek: (ms, pkg) => hubCall('/seek', { position_ms: Math.max(0, Math.round(ms)), package: pkg || undefined }),
   icon: (pkg) => `${HUB}/icon?pkg=${encodeURIComponent(pkg)}`,
+  favs: () => hubCall('/favs'),
+  saveFavs: (favs) => hubCall('/favs', { favs }),
 };

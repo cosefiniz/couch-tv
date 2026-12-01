@@ -14,7 +14,7 @@ LIST=$(mktemp)
 trap 'rm -f "$LIST"' EXIT
 cd "$HOME_DIR"
 for f in couch-tv/config.json couch-tv/.env couch-tv/bridge/data couch-tv/stick-guard/config.json \
-         couch-tv/stick-guard/tvplus-index couch-tv/stick-guard/ntfy-topic couch-tv/tv-home/tvs \
+         couch-tv/stick-guard/tvplus-index couch-tv/stick-guard/ntfy-topic couch-tv/stick-guard/favs.json couch-tv/tv-home/tvs \
          couch-tv-apphub/version.json couch-tv-apphub/events.jsonl .android/adbkey .android/adbkey.pub; do
   [ -e "$f" ] && echo "$f" >> "$LIST"
 done

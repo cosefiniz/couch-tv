@@ -287,6 +287,16 @@ def serve_hub():
                 sh(f"input keyevent KEYCODE_{key}", timeout=6)
                 log("tus:", key)
                 return self.send(200, b'{"ok": true}', "application/json")
+            if u.path == "/favs":
+                # Favourite Live TV channels, shared by every phone: [{"name": "TRT 1", "num": "1"}, ...]
+                favs = clean_favs(body.get("favs"))
+                if favs is None:
+                    return self.send(400, b'{"ok": false, "error": "favs"}', "application/json")
+                with open(FAVS + ".tmp", "w", encoding="utf-8") as f:
+                    json.dump(favs, f, ensure_ascii=False)
+                os.replace(FAVS + ".tmp", FAVS)
+                log("favori kanallar:", len(favs))
+                return self.send(200, json.dumps({"ok": True, "favs": favs}).encode(), "application/json")
             if u.path == "/seek":
                 pos = body.get("position_ms")
                 if not isinstance(pos, (int, float)) or pos < 0:
@@ -330,6 +340,8 @@ def serve_hub():
                 latest = evs[-1]["id"] if evs else since
                 return self.send(200, json.dumps({"events": evs[-20:], "latest": latest},
                                                  ensure_ascii=False).encode(), "application/json; charset=utf-8")
+            if u.path == "/favs":
+                return self.send(200, json.dumps({"ok": True, "favs": read_favs()}).encode(), "application/json")
             if u.path == "/media":
                 j = helper("INFO") or {"ok": False, "error": "helper did not answer"}
                 return self.send(200 if j.get("ok") else 502, json.dumps(j, ensure_ascii=False).encode(),
@@ -889,6 +901,32 @@ def watch_status():
                         notify(f"Salon TV: {i['label']} düzeldi", i["detail"], "white_check_mark")
         except Exception as e:
             log("durum hatasi:", e)
+
+
+FAVS = os.path.join(HERE, "favs.json")
+
+
+def clean_favs(v):
+    """At most 24 channels, each a short name and a channel number of 1 to 4 digits; None if malformed."""
+    if not isinstance(v, list) or len(v) > 24:
+        return None
+    out = []
+    for x in v:
+        if not isinstance(x, dict):
+            return None
+        name = str(x.get("name") or "").strip()[:24]
+        num = str(x.get("num") or "").strip()
+        if not name or not re.fullmatch(r"[0-9]{1,4}", num):
+            return None
+        out.append({"name": name, "num": num})
+    return out
+
+
+def read_favs():
+    try:
+        return clean_favs(json.load(open(FAVS, encoding="utf-8"))) or []
+    except (OSError, ValueError):
+        return []
 
 
 def check_upstream():
