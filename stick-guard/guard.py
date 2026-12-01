@@ -715,6 +715,9 @@ def stick_items():
         out.append(item("backup", "Stick", "Son yedek", "warn", "yok", "Gece yedeği henüz alınmadı."))
     ver = run("git", "-C", REPO, "log", "-1", "--format=%h %cs")
     behind = upstream["behind"]
+    if behind:   # counted against today's code, so a fresh pull clears it without waiting for the weekly fetch
+        n = run("git", "-C", REPO, "rev-list", "--count", "HEAD..origin/main")
+        behind = int(n) if n.isdigit() else behind
     out.append(item("version", "Sürüm", "Salon TV kodu", "ok" if not behind else "warn",
                     ver + (f" · couch-tv'de {behind} yeni değişiklik" if behind else ""),
                     "Bilgisayarda: scripts/sync-upstream.sh" if behind else ""))
