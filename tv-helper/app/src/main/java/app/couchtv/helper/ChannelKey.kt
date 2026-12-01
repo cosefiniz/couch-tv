@@ -1,6 +1,7 @@
 package app.couchtv.helper
 
 import android.accessibilityservice.AccessibilityService
+import android.os.SystemClock
 import android.util.Log
 import android.view.KeyEvent
 import android.view.accessibility.AccessibilityEvent
@@ -11,17 +12,25 @@ import java.net.URL
  * The red button flips between the last two channels while Live TV is on screen.
  *
  * The TV's own Live TV app already understands KEYCODE_LAST_CHANNEL, but the remote has no such
- * button. This accessibility service sees which app is in front (window changes only, nothing on
+ * button. This accessibility service sees which app is in front (window changes; nothing else on
  * screen is read) and, only while that is Live TV, takes the red button and asks the stick's hub
  * to send LAST_CHANNEL (an app cannot press keys itself). Everywhere else the red button is left
  * alone.
+ *
+ * It also tells the stick which channel is on, for the phone remote: when Live TV shows its channel
+ * banner, it reads exactly two fields of that banner (the channel number and the channel name, by
+ * their view ids) and sends them to the hub. Nothing else on screen is read, and only in Live TV.
  */
 class ChannelKey : AccessibilityService() {
     @Volatile private var front: String? = null
 
+    @Volatile private var lastChannel = ""
+    private var lastRead = 0L
+
     override fun onAccessibilityEvent(e: AccessibilityEvent) {
-        if (e.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
         val p = e.packageName?.toString() ?: return
+        if (p == LIVE_TV) readBanner()
+        if (e.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
         if (p in PASSING) return   // volume bars and other overlays do not change what is in front
         if (p != front) Log.d(TAG, "in front: $p")
         front = p
@@ -48,15 +57,38 @@ class ChannelKey : AccessibilityService() {
 
     override fun onInterrupt() {}
 
-    private fun send(hub: String) {
+    /** Live TV's channel banner: number and name, sent to the hub when they change. */
+    private fun readBanner() {
+        val now = SystemClock.uptimeMillis()
+        if (now - lastRead < 300) return
+        lastRead = now
+        val root = try { rootInActiveWindow } catch (_: Exception) { null } ?: return
+        if (root.packageName?.toString() != LIVE_TV) return
+        fun field(id: String) = root.findAccessibilityNodeInfosByViewId("$LIVE_TV:id/$id")
+            .firstOrNull()?.text?.toString()?.trim().orEmpty()
+        val num = field("number_sourcename")
+        val name = field("banner_simple_channel_name")
+        if (num.isEmpty() || num.length > 5 || !num.all { it.isDigit() } || name.isEmpty()) return
+        val key = "$num|$name"
+        if (key == lastChannel) return
+        lastChannel = key
+        val hub = hub(this) ?: return
+        val body = org.json.JSONObject().put("num", num).put("name", name.take(40)).toString()
+        Log.i(TAG, "channel $num")
+        Thread { post(hub, "/channel", body) }.start()
+    }
+
+    private fun send(hub: String) = post(hub, "/key", """{"key":"LAST_CHANNEL"}""")
+
+    private fun post(hub: String, path: String, body: String) {
         try {
-            val k = URL("http://$hub/key").openConnection() as HttpURLConnection
+            val k = URL("http://$hub$path").openConnection() as HttpURLConnection
             k.connectTimeout = 3000
             k.readTimeout = 5000
             k.requestMethod = "POST"
             k.doOutput = true
             k.setRequestProperty("Content-Type", "application/json")
-            k.outputStream.use { it.write("""{"key":"LAST_CHANNEL"}""".toByteArray()) }
+            k.outputStream.use { it.write(body.toByteArray()) }
             Log.i(TAG, "hub answered ${k.responseCode}")
         } catch (ex: Exception) {
             Log.w(TAG, "hub not reachable: $ex")

@@ -48,17 +48,17 @@ function NumPad({ onKey, onClose }) {
 
 // ---------- volume: tap for one step, hold then slide like Android's volume bar ----------
 // A short hold (HOLD_MS) arms the slider, so a stray touch can never jump the volume. While sliding,
-// the TV is moved toward the finger a little at a time (UP_PER steps every TICK_MS going up), one slide
-// can raise it by at most UP_MAX, and never past SAFE_MAX; + still goes higher one step at a time.
+// the TV follows the finger a little at a time (UP_PER steps every TICK_MS going up), so a fast flick
+// cannot blast it. Letting go puts the key back at once; the TV finishes the last steps quietly.
 const HOLD_MS = 280; const PX_PER_STEP = 9; const TICK_MS = 160;
-const UP_PER = 1; const DOWN_PER = 4; const UP_MAX = 10; const SAFE_MAX = 45;
+const UP_PER = 1; const DOWN_PER = 4;
 
 function VolRocker({ v, onVolume, disabled }) {
   const g = useRef(null);
   const pump = useRef(null);
   const lastPointer = useRef(0);
   const latest = useRef(null);   // the slider's newest state, for the pump
-  const [slide, setSlide] = useState(null);   // { start, target, cap, limited }
+  const [slide, setSlide] = useState(null);   // { start, target } while the slider is up
   const known = Boolean(v?.known) && typeof v.level === 'number';
   useEffect(() => () => { clearTimeout(g.current?.timer); clearInterval(pump.current?.id); }, []);
 
@@ -72,7 +72,7 @@ function VolRocker({ v, onVolume, disabled }) {
       const cur = latest.current;
       if (!cur) { clearInterval(p.id); pump.current = null; return; }
       const diff = cur.target - p.sent;
-      if (!diff) { if (cur.done) { clearInterval(p.id); pump.current = null; latest.current = null; setSlide(null); } return; }
+      if (!diff) { if (cur.done) { clearInterval(p.id); pump.current = null; latest.current = null; } return; }
       const n = diff > 0 ? Math.min(diff, UP_PER) : Math.min(-diff, DOWN_PER);
       p.busy = true;
       try { await onVolume(diff > 0 ? 'up' : 'down', n); p.sent += diff > 0 ? n : -n; } finally { p.busy = false; }
@@ -81,8 +81,7 @@ function VolRocker({ v, onVolume, disabled }) {
   const arm = () => {
     const s = g.current; if (!s || s.moved) return;
     const start = pump.current ? latest.current.target : (known ? v.level : 0);
-    const cap = start >= SAFE_MAX ? start : Math.min(start + UP_MAX, SAFE_MAX);
-    s.slide = { start, target: start, cap, limited: false };
+    s.slide = { start, target: start };
     s.y0 = s.y;
     tick(); show(s.slide); runPump(start);
   };
@@ -99,18 +98,17 @@ function VolRocker({ v, onVolume, disabled }) {
       s.y = e.clientY;
       return;
     }
-    const raw = s.slide.start + Math.round((s.y0 - e.clientY) / PX_PER_STEP);
-    const target = Math.max(0, Math.min(s.slide.cap, raw));
-    if (target !== s.slide.target || (raw > s.slide.cap) !== s.slide.limited) {
-      if (target !== s.slide.target) tick();
-      s.slide = { ...s.slide, target, limited: raw > s.slide.cap };
+    const target = Math.max(0, Math.min(100, s.slide.start + Math.round((s.y0 - e.clientY) / PX_PER_STEP)));
+    if (target !== s.slide.target) {
+      tick();
+      s.slide = { ...s.slide, target };
       show(s.slide);
     }
   };
   const up = (e) => {
     const s = g.current; if (!s || s.id !== e.pointerId) return;
     clearTimeout(s.timer); g.current = null; lastPointer.current = Date.now();
-    if (s.slide) { show({ ...s.slide, done: true }); return; }   // the pump finishes the last steps, then closes
+    if (s.slide) { latest.current = { ...s.slide, done: true }; setSlide(null); return; }   // the pump finishes the last steps
     if (s.moved) return;
     tick();
     onVolume(s.part === 'up' ? 'up' : s.part === 'down' ? 'down' : 'mute');
@@ -126,14 +124,12 @@ function VolRocker({ v, onVolume, disabled }) {
       {slide && (
         <div className="vol-bar" aria-hidden="true">
           <div className="vol-fill" style={{ height: `${shown}%` }} />
-          <div className="vol-cap" style={{ bottom: `${slide.cap}%` }} />
         </div>
       )}
       <button type="button" data-part="up" aria-label="Volume up" disabled={disabled} onClick={click('up')}><Ic.Plus size={26} /></button>
       <button type="button" data-part="mid" className="rocker-mid" aria-label={v?.muted ? 'Unmute' : 'Mute'} disabled={disabled} onClick={click('mute')}>
         {slide ? null : (v?.muted ? <Ic.Muted size={20} /> : <Ic.Speaker size={20} />)}
         <span className="rocker-val">{v?.muted && !slide ? L('Sessiz', 'Mute') : (shown ?? L('Ses', 'Vol'))}</span>
-        {slide?.limited && <span className="rocker-cap">{L('sınır', 'limit')}</span>}
       </button>
       <button type="button" data-part="down" aria-label="Volume down" disabled={disabled} onClick={click('down')}><Ic.Minus size={26} /></button>
     </div>
@@ -157,23 +153,44 @@ function AppsStrip({ apps, onOpen }) {
   );
 }
 
-function LiveStrip({ favs, onKey, onEdit }) {
+// A colour per channel name, so the banner looks different on each channel.
+const hueOf = (name) => { let h = 0; for (const ch of name || '') h = (h * 31 + ch.charCodeAt(0)) % 360; return h; };
+
+function useChannel(on) {
+  const [ch, setCh] = useState(null);
+  useEffect(() => {
+    if (!on) return undefined;
+    let alive = true;
+    const read = () => hub.channel().then((r) => { if (alive && r?.ok && r.num) setCh(r); });
+    read();
+    const id = setInterval(read, 2500);
+    return () => { alive = false; clearInterval(id); };
+  }, [on]);
+  return ch;
+}
+
+function LiveStrip({ ch, favs, onKey, onEdit }) {
   const [busy, setBusy] = useState(null);
   const go = async (f) => {
     tick(); setBusy(f.num);
     try { for (const d of f.num) await onKey(d); } finally { setTimeout(() => setBusy(null), 900); }
   };
+  const h = hueOf(ch?.name);
   return (
     <div className="ctx ctx-live">
-      <div className="ctx-live-head">
-        <span className="ctx-tag"><Ic.Screen size={16} /> {L('Canlı TV', 'Live TV')}</span>
-        <button type="button" className="prev-ch" onClick={() => { tick(); onKey('LAST_CHANNEL'); }}>
-          <Ic.Replay size={18} /> {L('Önceki kanal', 'Previous channel')}
+      <div className="ch-banner" style={ch ? { background: `linear-gradient(120deg, hsl(${h} 72% 46%), hsl(${(h + 48) % 360} 70% 30%))` } : undefined}>
+        <span className="ch-num">{ch?.num || <Ic.Screen size={22} />}</span>
+        <span className="ch-text">
+          <span className="ch-name">{ch?.name || L('Canlı TV', 'Live TV')}</span>
+          <span className="ch-sub">{ch ? L('Canlı TV · şu an açık', 'Live TV · on now') : L('Kanal değiştirince adı burada görünür', 'The channel shows here after a change')}</span>
+        </span>
+        <button type="button" className="ch-prev" onClick={() => { tick(); onKey('LAST_CHANNEL'); }} aria-label={L('Önceki kanal', 'Previous channel')}>
+          <Ic.Replay size={18} /><span>{L('Önceki', 'Previous')}</span>
         </button>
       </div>
       <div className="fav-row" role="group" aria-label={L('Favori kanallar', 'Favourite channels')}>
         {favs.map((f) => (
-          <button key={`${f.num}-${f.name}`} type="button" className={`fav glass ${busy === f.num ? 'lit' : ''}`} onClick={() => go(f)}>
+          <button key={`${f.num}-${f.name}`} type="button" className={`fav glass ${busy === f.num || ch?.num === f.num ? 'lit' : ''}`} onClick={() => go(f)}>
             <b>{f.num}</b>{f.name}
           </button>
         ))}
@@ -253,32 +270,64 @@ function FavSheet({ open, onClose, favs, onSaved }) {
   );
 }
 
-function KeysSheet({ open, onClose, onKey, onOpen }) {
-  const k = (name) => () => { tick(); onKey(name); onClose(); };
+// The rarely used keys, in a thin bar under the top bar. Tap it or pull it down to open; it opens
+// over the page (nothing below moves) and closes by itself after a few quiet seconds.
+export function KeysDrawer({ onKey, onOpenApp, off }) {
+  const [open, setOpen] = useState(false);
+  const g = useRef(null);
+  const quiet = useRef(null);
+  const later = () => { clearTimeout(quiet.current); quiet.current = setTimeout(() => setOpen(false), 9000); };
+  useEffect(() => () => clearTimeout(quiet.current), []);
+  const toggle = (v) => { tick(); setOpen(v); if (v) later(); };
+  const k = (name) => () => { tick(); onKey(name); later(); };
   const keys = [
-    [L('Canlı TV', 'Live TV'), <Ic.Screen size={22} />, () => { tick(); onOpen(LIVE_TV); onClose(); }],
-    [L('Kaynak', 'Input'), <Ic.Input size={22} />, k('input')],
+    [L('Canlı TV', 'Live TV'), <Ic.Screen size={20} />, () => { tick(); onOpenApp(LIVE_TV); setOpen(false); }],
+    [L('Kaynak', 'Input'), <Ic.Input size={20} />, k('input')],
     [L('Bilgi', 'Info'), <span className="x-txt">i</span>, k('info')],
-    [L('Rehber', 'Guide'), <Ic.Grid size={22} />, k('guide')],
-    [L('Altyazı', 'Subtitles'), <Ic.Captions size={22} />, k('captions')],
-    [L('Ses dili', 'Audio'), <Ic.Speaker size={22} />, k('MEDIA_AUDIO_TRACK')],
-    [L('Menü', 'Menu'), <Ic.More size={22} />, k('menu')],
-    [L('Ayarlar', 'Settings'), <Ic.Gear size={22} />, k('settings')],
+    [L('Rehber', 'Guide'), <Ic.Grid size={20} />, k('guide')],
+    [L('Altyazı', 'Subtitles'), <Ic.Captions size={20} />, k('captions')],
+    [L('Ses dili', 'Audio'), <Ic.Speaker size={20} />, k('MEDIA_AUDIO_TRACK')],
+    [L('Menü', 'Menu'), <Ic.More size={20} />, k('menu')],
+    [L('Ayarlar', 'Settings'), <Ic.Gear size={20} />, k('settings')],
   ];
+  // The top area has its own pull-down (couch-tv's More sheet); these touches must not reach it.
+  const stop = (e) => e.stopPropagation();
+  const down = (e) => { stop(e); g.current = { y: e.clientY, moved: false }; };
+  const move = (e) => {
+    stop(e); const s = g.current; if (!s) return;
+    if (!open && e.clientY - s.y > 18) { s.moved = true; g.current = null; toggle(true); }
+    else if (open && s.y - e.clientY > 18) { s.moved = true; g.current = null; toggle(false); }
+  };
+  const up = (e) => { stop(e); const s = g.current; g.current = null; if (s && !s.moved) toggle(!open); };
+  if (off) return null;
   return (
-    <Sheet open={open} onClose={onClose} title={L('Diğer tuşlar', 'More keys')} className="keys-sheet">
-      <div className="keys-grid">
-        {keys.map(([label, icon, fn]) => (
-          <button key={label} type="button" className="x-key glass" onClick={fn}>{icon}<span>{label}</span></button>
-        ))}
-      </div>
-      <div className="color-keys" role="group" aria-label={L('Renk tuşları', 'Colour keys')}>
-        {[['PROG_RED', 'red', L('Kırmızı', 'Red')], ['PROG_GREEN', 'green', L('Yeşil', 'Green')],
-          ['PROG_YELLOW', 'yellow', L('Sarı', 'Yellow')], ['PROG_BLUE', 'blue', L('Mavi', 'Blue')]].map(([code, cls, label]) => (
-          <button key={code} type="button" className={`ck ${cls}`} aria-label={label} onClick={k(code)} />
-        ))}
-      </div>
-    </Sheet>
+    <div className={`keys-drawer ${open ? 'open' : ''}`}>
+      <button type="button" className="kd-handle" aria-expanded={open} aria-label={L('Diğer tuşlar', 'More keys')}
+        onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={() => { g.current = null; }}
+        onClick={(e) => { if (e.detail === 0) toggle(!open); }}>
+        <span className="kd-dots" aria-hidden="true"><Ic.Captions size={14} /><Ic.Input size={14} /><Ic.Gear size={14} /></span>
+        <span>{L('Diğer tuşlar', 'More keys')}</span>
+        <Ic.Chevron size={14} className="kd-chev" />
+      </button>
+      {open && (
+        <>
+          <div className="kd-scrim" onPointerDown={stop} onClick={() => setOpen(false)} />
+          <div className="kd-panel glass" onPointerDown={stop} onPointerMove={stop}>
+            <div className="keys-grid">
+              {keys.map(([label, icon, fn]) => (
+                <button key={label} type="button" className="x-key" onClick={fn}>{icon}<span>{label}</span></button>
+              ))}
+            </div>
+            <div className="color-keys" role="group" aria-label={L('Renk tuşları', 'Colour keys')}>
+              {[['PROG_RED', 'red', L('Kırmızı', 'Red')], ['PROG_GREEN', 'green', L('Yeşil', 'Green')],
+                ['PROG_YELLOW', 'yellow', L('Sarı', 'Yellow')], ['PROG_BLUE', 'blue', L('Mavi', 'Blue')]].map(([code, cls, label]) => (
+                <button key={code} type="button" className={`ck ${cls}`} aria-label={label} onClick={k(code)} />
+              ))}
+            </div>
+          </div>
+        </>
+      )}
+    </div>
   );
 }
 
@@ -313,12 +362,13 @@ export function SalonRemote({ tv, tvApps, onKey, onVolume, onType, onOpenApp, pa
     setForced({ mode: isLive(p) ? 'live' : 'apps', until: Date.now() + 8000 });
     onOpenApp(p);
   };
+  const ch = useChannel(mode === 'live');
   const quick = (tvApps || []).filter((a) => !NOT_QUICK.includes(a.id) && !NOT_QUICK_PKG.includes(a.package) && a.package !== pkg).slice(0, 6);
   const key = (k) => () => { tick(); onKey(k); };
 
   return (
     <div className={`salon mode-${mode}`}>
-      {mode === 'live' && <LiveStrip favs={favs} onKey={onKey} onEdit={() => setSheet('favs')} />}
+      {mode === 'live' && <LiveStrip ch={ch} favs={favs} onKey={onKey} onEdit={() => setSheet('favs')} />}
       {mode === 'video' && <VideoStrip onKey={onKey} />}
       {mode === 'apps' && <AppsStrip apps={quick} onOpen={openApp} />}
       <div className="salon-mid">
@@ -326,7 +376,8 @@ export function SalonRemote({ tv, tvApps, onKey, onVolume, onType, onOpenApp, pa
           onUp={() => onKey('channel_up')} onDown={() => onKey('channel_down')} onMid={() => setDigits(!digits)}
           midLabel={digits ? L('Yön tuşlarına dön', 'Back to arrows') : L('Kanal numarası yaz', 'Type a channel number')}
           mid={digits ? <><span className="rocker-val">{L('Yön', 'Pad')}</span><span className="rocker-cap">{L('Kanal', 'CH')}</span></>
-            : <><Ic.Grid size={20} /><span className="rocker-cap">{L('Numara', 'Number')}</span></>} />
+            : mode === 'live' && ch?.num ? <><span className="rocker-val">{ch.num}</span><span className="rocker-cap">{L('Kanal', 'CH')}</span></>
+              : <><Ic.Grid size={20} /><span className="rocker-cap">{L('Numara', 'Number')}</span></>} />
         <div className="salon-pad">
           {digits && !off ? <NumPad onKey={onKey} onClose={() => setDigits(false)} /> : <Pad {...padProps} />}
         </div>
@@ -339,9 +390,7 @@ export function SalonRemote({ tv, tvApps, onKey, onVolume, onType, onOpenApp, pa
           {st === 'playing' ? <Ic.Pause /> : st === 'paused' ? <Ic.Play /> : <Ic.PlayPause />}
         </button>
         <button className="round big glass type-key" aria-label={t('type_on_tv')} onClick={() => { tick(); onType(); }}><Ic.Keyboard /></button>
-        <button className="round big glass" aria-label={L('Diğer tuşlar', 'More keys')} onClick={() => { tick(); setSheet('keys'); }}><Ic.More /></button>
       </div>
-      <KeysSheet open={sheet === 'keys'} onClose={() => setSheet(null)} onKey={onKey} onOpen={openApp} />
       <FavSheet open={sheet === 'favs'} onClose={() => setSheet(null)} favs={favs} onSaved={setFavs} />
     </div>
   );

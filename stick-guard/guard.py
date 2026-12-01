@@ -287,6 +287,15 @@ def serve_hub():
                 sh(f"input keyevent KEYCODE_{key}", timeout=6)
                 log("tus:", key)
                 return self.send(200, b'{"ok": true}', "application/json")
+            if u.path == "/channel":
+                # From the TV helper: the channel Live TV's banner shows (number and name).
+                if self.client_address[0] not in (TV, "127.0.0.1"):
+                    return self.send(403, b'{"ok": false, "error": "from the TV only"}', "application/json")
+                num, name = str(body.get("num") or ""), str(body.get("name") or "").strip()[:40]
+                if not re.fullmatch(r"[0-9]{1,5}", num) or not name:
+                    return self.send(400, b'{"ok": false, "error": "channel"}', "application/json")
+                channel_now.update(num=num, name=name, at=time.time())
+                return self.send(200, b'{"ok": true}', "application/json")
             if u.path == "/favs":
                 # Favourite Live TV channels, shared by every phone: [{"name": "TRT 1", "num": "1"}, ...]
                 favs = clean_favs(body.get("favs"))
@@ -340,6 +349,8 @@ def serve_hub():
                 latest = evs[-1]["id"] if evs else since
                 return self.send(200, json.dumps({"events": evs[-20:], "latest": latest},
                                                  ensure_ascii=False).encode(), "application/json; charset=utf-8")
+            if u.path == "/channel":
+                return self.send(200, json.dumps({"ok": True, **channel_now}).encode(), "application/json")
             if u.path == "/favs":
                 return self.send(200, json.dumps({"ok": True, "favs": read_favs()}).encode(), "application/json")
             if u.path == "/media":
@@ -904,6 +915,7 @@ def watch_status():
 
 
 FAVS = os.path.join(HERE, "favs.json")
+channel_now = {"num": None, "name": None, "at": None}   # the last channel Live TV showed (from the helper)
 
 
 def clean_favs(v):

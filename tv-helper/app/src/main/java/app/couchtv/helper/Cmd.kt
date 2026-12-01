@@ -13,6 +13,8 @@ import android.media.session.PlaybackState
 import android.os.SystemClock
 import android.service.notification.NotificationListenerService
 import android.util.Base64
+import android.media.tv.TvContract
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 
@@ -25,6 +27,7 @@ class MediaListener : NotificationListenerService()
  *   am broadcast -f 32 -n app.couchtv.helper/.Cmd -a app.couchtv.helper.SEEK --el pos 754000
  *   am broadcast -f 32 -n app.couchtv.helper/.Cmd -a app.couchtv.helper.ICON --es pkg com.example.app
  *   am broadcast -f 32 -n app.couchtv.helper/.Cmd -a app.couchtv.helper.CONFIG --es hub <stick ip>:5401
+ *   am broadcast -f 32 -n app.couchtv.helper/.Cmd -a app.couchtv.helper.CHANNELS
  * The answer is the broadcast's result data (JSON), which `am broadcast` prints.
  */
 class Cmd : BroadcastReceiver() {
@@ -34,6 +37,7 @@ class Cmd : BroadcastReceiver() {
                 "app.couchtv.helper.INFO" -> info(c, i.getStringExtra("pkg"))
                 "app.couchtv.helper.SEEK" -> seek(c, i.getStringExtra("pkg"), i.getLongExtra("pos", -1))
                 "app.couchtv.helper.ICON" -> icon(c, i.getStringExtra("pkg") ?: "", i.getIntExtra("size", 128))
+                "app.couchtv.helper.CHANNELS" -> channels(c)
                 "app.couchtv.helper.CONFIG" -> {
                     val ed = c.getSharedPreferences("helper", 0).edit()
                     i.getStringExtra("hub")?.let { ed.putString("hub", it) }
@@ -101,6 +105,31 @@ class Cmd : BroadcastReceiver() {
         val m = pick(c, pkg) ?: return JSONObject().put("ok", false).put("error", "nothing playing")
         m.transportControls.seekTo(pos)
         return JSONObject().put("ok", true).put("package", m.packageName).put("position_ms", pos)
+    }
+
+    /**
+     * The TV's channel list (Live TV's satellite and antenna channels), read from Android's TV
+     * provider with READ_EPG_DATA. Only channels shown in the TV's own list (browsable).
+     * Each: id (the provider's row id, which Live TV also logs as channelDbId), number, name, type.
+     */
+    private fun channels(c: Context): JSONObject {
+        val list = JSONArray()
+        val cols = arrayOf(TvContract.Channels._ID, TvContract.Channels.COLUMN_DISPLAY_NUMBER,
+            TvContract.Channels.COLUMN_DISPLAY_NAME, TvContract.Channels.COLUMN_SERVICE_TYPE,
+            TvContract.Channels.COLUMN_BROWSABLE)
+        var rows = 0; var hidden = 0
+        c.contentResolver.query(TvContract.Channels.CONTENT_URI, cols, null, null, null)?.use { cur ->
+            while (cur.moveToNext() && list.length() < 3000) {
+                rows++
+                if (cur.getInt(4) == 0) { hidden++; continue }
+                list.put(JSONObject()
+                    .put("id", cur.getLong(0))
+                    .put("num", cur.getString(1) ?: "")
+                    .put("name", cur.getString(2) ?: "")
+                    .put("radio", cur.getString(3) == TvContract.Channels.SERVICE_TYPE_AUDIO))
+            }
+        }
+        return JSONObject().put("ok", true).put("rows", rows).put("hidden", hidden).put("channels", list)
     }
 
     private fun icon(c: Context, pkg: String, size: Int): JSONObject {

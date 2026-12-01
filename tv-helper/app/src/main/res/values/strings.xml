@@ -2,5 +2,5 @@
 <resources>
     <string name="app_name">Couch TV yardımcı</string>
     <string name="channel_key">Kırmızı tuş: önceki kanal</string>
-    <string name="channel_key_desc">Canlı TV açıkken kırmızı tuş son iki kanal arasında geçiş yapar. Yalnızca hangi uygulamanın önde olduğunu görür, ekranı okumaz.</string>
+    <string name="channel_key_desc">Canlı TV açıkken kırmızı tuş son iki kanal arasında geçiş yapar. Hangi uygulamanın önde olduğunu görür; Canlı TV açıkken yalnızca kanal bandındaki kanal numarası ve adını okur (telefon kumandası için), başka hiçbir şeyi okumaz.</string>
 </resources>
