@@ -57,10 +57,10 @@ function NumPad({ onKey, onClose, onTuned }) {
 
 // ---------- volume: tap for one step, hold then slide like Android's volume bar ----------
 // A short hold (HOLD_MS) arms the slider, so a stray touch can never jump the volume. While sliding,
-// the TV follows the finger a little at a time (UP_PER steps every TICK_MS going up), so a fast flick
-// cannot blast it. Letting go puts the key back at once; the TV finishes the last steps quietly.
-const HOLD_MS = 280; const PX_PER_STEP = 9; const TICK_MS = 160;
-const UP_PER = 1; const DOWN_PER = 4;
+// every TICK_MS the TV is sent the whole way to the finger in one quick request (the bridge's quick
+// mode, about 20 steps a second), so what you hear keeps up with the finger. Letting go puts the key
+// back at once; the TV finishes the last steps.
+const HOLD_MS = 280; const PX_PER_STEP = 9; const TICK_MS = 100; const MAX_PER = 20;
 
 function VolRocker({ v, onVolume, disabled }) {
   const g = useRef(null);
@@ -82,9 +82,9 @@ function VolRocker({ v, onVolume, disabled }) {
       if (!cur) { clearInterval(p.id); pump.current = null; return; }
       const diff = cur.target - p.sent;
       if (!diff) { if (cur.done) { clearInterval(p.id); pump.current = null; latest.current = null; } return; }
-      const n = diff > 0 ? Math.min(diff, UP_PER) : Math.min(-diff, DOWN_PER);
+      const n = Math.min(Math.abs(diff), MAX_PER);
       p.busy = true;
-      try { await onVolume(diff > 0 ? 'up' : 'down', n); p.sent += diff > 0 ? n : -n; } finally { p.busy = false; }
+      try { await onVolume(diff > 0 ? 'up' : 'down', n, true); p.sent += diff > 0 ? n : -n; } finally { p.busy = false; }
     }, TICK_MS);
   };
   const arm = () => {

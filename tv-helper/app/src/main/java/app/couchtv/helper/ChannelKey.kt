@@ -56,7 +56,8 @@ class ChannelKey : AccessibilityService() {
 
     override fun onKeyEvent(e: KeyEvent): Boolean {
         if (e.keyCode !in RED) return false
-        if (!isLiveTv(front)) return false
+        if (e.action == KeyEvent.ACTION_DOWN) Log.i(TAG, "red key, front=$front")
+        if (!isLiveTv(front) && !liveTvActive()) return false
         val hub = hub(this) ?: return false   // no stick has told us where it is yet: leave red alone
         if (e.action == KeyEvent.ACTION_UP) {
             Log.i(TAG, "red button on Live TV: last channel")
@@ -66,6 +67,12 @@ class ChannelKey : AccessibilityService() {
     }
 
     override fun onInterrupt() {}
+
+    /** Second check at the moment of a key press: is Live TV the active window right now? */
+    private fun liveTvActive(): Boolean = try {
+        isLiveTv(rootInActiveWindow?.packageName?.toString()) ||
+            windows.any { it.isActive && isLiveTv(it.root?.packageName?.toString()) }
+    } catch (_: Exception) { false }
 
     /** Live TV's channel banner: number and name, sent to the hub when they change. */
     private fun readBanner() {

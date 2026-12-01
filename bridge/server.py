@@ -2330,9 +2330,15 @@ async def h_volume(request):
         if action == "mute" and hasattr(tv, "set_mute") and tv.volume["known"]:
             await tv.set_mute(not tv.volume["muted"])   # Samsung: set over UPnP, its mute key is ignored. LG: over SSAP
             steps = 0
+        # "quick" (Salon TV's volume slider): shorter gaps and no settle wait, so the TV keeps up
+        # with the finger; the level then arrives a moment later through /api/now.
+        quick = data.get("quick") is True
         for _ in range(steps):
             await tv.key(keys[action])
-            await asyncio.sleep(0.08)
+            await asyncio.sleep(0.05 if quick else 0.08)
+        if quick:
+            record_action(request, "volume", data, True)
+            return ok(volume=tv.volume)
     await asyncio.sleep(0.4)
     record_action(request, "volume", data, True)
     return ok(volume=tv.volume)
