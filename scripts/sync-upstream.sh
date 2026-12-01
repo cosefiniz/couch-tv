@@ -19,7 +19,7 @@ git fetch -q origin main
 N=$(git rev-list --count "refs/heads/$PUB_BRANCH..origin/main")
 if [ "$N" = 0 ]; then echo "couch-tv has nothing new for $PUB_BRANCH."; exit 0; fi
 echo "couch-tv has $N new commit(s):"
-git log --format='  %h %s' "refs/heads/$PUB_BRANCH..origin/main" | head -40
+git log --format='  %h %s' "refs/heads/$PUB_BRANCH..origin/main" | head -40 || true   # head closing the pipe is not an error
 [ "$N" -gt 40 ] && echo "  ... and $((N - 40)) more"
 echo "Files they touch that we changed too (watch these):"
 BASE=$(git merge-base "refs/heads/$PUB_BRANCH" origin/main)
